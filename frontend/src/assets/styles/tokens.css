@@ -1,0 +1,242 @@
+/**
+ * NTHUDating Design Tokens
+ * 交友平台設計系統 - CSS 變數定義
+ *
+ * 配色哲學：
+ * - Primary: 玫瑰紅 - 浪漫、熱情
+ * - Accent: 暖橘色 - 活力、配對成功
+ * - Like: 珊瑚紅 - 保留現有喜歡按鈕色
+ */
+
+:root {
+  /* === 交友平台主題配色 === */
+
+  /* Primary - 玫瑰紅 (浪漫、熱情) */
+  --color-primary-50: #171717;
+  --color-primary-100: #1f1f1f;
+  --color-primary-200: #262626;
+  --color-primary-300: #404040;
+  --color-primary-400: #737373;
+  --color-primary-500: #a3a3a3;
+  --color-primary-600: #3f3f46;
+  --color-primary-700: #27272a;
+  --color-primary-800: #18181b;
+  --color-primary-900: #0a0a0a;
+  --color-primary-gradient: linear-gradient(135deg, #3f3f46 0%, #18181b 100%);
+  --color-primary-gradient-alt: linear-gradient(135deg, #52525b 0%, #27272a 100%);
+  --color-primary-alpha-10: rgba(255, 255, 255, 0.1);
+  --color-primary-alpha-20: rgba(255, 255, 255, 0.2);
+  --color-primary-alpha-30: rgba(255, 255, 255, 0.3);
+
+  /* Secondary - 粉紫色漸層 (保留原有風格作為替代選項) */
+  --color-secondary-gradient: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+  --color-secondary-500: #f5576c;
+  --color-secondary-600: #f093fb;
+
+  /* Accent - 暖橘色 (活力、配對成功) */
+  --color-accent-300: #d4d4d8;
+  --color-accent-400: #a1a1aa;
+  --color-accent-500: #71717a;
+  --color-accent-600: #52525b;
+  --color-accent-gradient: linear-gradient(135deg, #71717a 0%, #a1a1aa 100%);
+
+  /* Like - 保留現有珊瑚紅 (用於 Like 按鈕) */
+  --color-like: #ff6b6b;
+  --color-like-hover: #ff5252;
+  --color-like-light: #ff8e8e;
+  --color-like-gradient: linear-gradient(135deg, #ff6b6b, #ff8e8e);
+  --color-like-alpha-10: rgba(255, 107, 107, 0.1);
+  --color-like-alpha-20: rgba(255, 107, 107, 0.2);
+  --color-like-alpha-40: rgba(255, 107, 107, 0.4);
+
+  /* 高對比度變體 - 用於小文字，符合 WCAG AA 標準 (4.5:1 對比度) */
+  --color-like-accessible: #c73a3a; /* 替代 #FF6B6B 用於小文字 */
+  --color-primary-accessible: #d4d4d8; /* 替代 #FB7185 用於小文字 */
+
+  /* Success - 配對成功、驗證通過 */
+  --color-success-400: #4ade80;
+  --color-success-500: #22c55e;
+  --color-success-600: #16a34a;
+  --color-success-gradient: linear-gradient(135deg, #4caf50 0%, #66bb6a 100%);
+  --color-success-alpha-10: rgba(76, 175, 80, 0.1);
+
+  /* Warning - 警告、剩餘次數 */
+  --color-warning-400: #facc15;
+  --color-warning-500: #eab308;
+  --color-warning-600: #ca8a04;
+  --color-warning-gradient: linear-gradient(135deg, #ff9800 0%, #ffc107 100%);
+
+  /* Error/Danger - 錯誤、刪除 */
+  --color-error-400: #f87171;
+  --color-error-500: #ef4444;
+  --color-error-600: #dc2626;
+  --color-error-gradient: linear-gradient(135deg, #f44336 0%, #e91e63 100%);
+  --color-error-alpha-10: rgba(244, 67, 54, 0.1);
+
+  /* 中性色 - 帶暖色調 */
+  --color-text-primary: #67e8f9; /* 主要文字 */
+  --color-text-secondary: #a5f3fc; /* 次要文字 */
+  --color-text-muted: #d4d4d4; /* 柔和提示 */
+  --color-text-light: #a3a3a3; /* 淺色文字 */
+  --color-text-dark: #ffffff; /* 強調文字 */
+
+  /* 背景色 */
+  --color-background: #0a0a0a; /* 玫瑰白背景 */
+  --color-background-alt: #141414; /* 次要背景 */
+  --color-background-light: #1a1a1a; /* 淺灰背景 */
+  --color-surface: #161616; /* 卡片表面 */
+  --color-surface-hover: #1f1f1f; /* 懸停表面 */
+
+  /* 邊框色 */
+  --color-border: #2e2e2e; /* 預設邊框 */
+  --color-border-light: #262626; /* 淺色邊框 */
+  --color-border-primary: #3f3f46; /* 主色邊框 */
+
+  /* === 間距 (4px 增量) === */
+  --space-0: 0;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-20: 80px;
+
+  /* === 字體大小 (rem 單位) === */
+  --font-size-xs: 0.75rem; /* 12px */
+  --font-size-sm: 0.875rem; /* 14px */
+  --font-size-base: 1rem; /* 16px */
+  --font-size-lg: 1.125rem; /* 18px */
+  --font-size-xl: 1.25rem; /* 20px */
+  --font-size-2xl: 1.5rem; /* 24px */
+  --font-size-3xl: 1.875rem; /* 30px */
+  --font-size-4xl: 2.25rem; /* 36px */
+  --font-size-5xl: 3rem; /* 48px */
+
+  /* === 字重 === */
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --font-weight-extrabold: 800;
+
+  /* === 行高 === */
+  --line-height-tight: 1.25;
+  --line-height-normal: 1.5;
+  --line-height-relaxed: 1.75;
+
+  /* === 動畫 === */
+  --duration-fast: 0.15s;
+  --duration-normal: 0.2s;
+  --duration-slow: 0.3s;
+  --duration-slower: 0.5s;
+  --easing-default: cubic-bezier(0.4, 0, 0.2, 1);
+  --easing-bounce: cubic-bezier(0.68, -0.55, 0.265, 1.55);
+  --easing-in: cubic-bezier(0.4, 0, 1, 1);
+  --easing-out: cubic-bezier(0, 0, 0.2, 1);
+
+  /* === Z-index 規模 === */
+  --z-base: 0;
+  --z-dropdown: 100;
+  --z-sticky: 500;
+  --z-fixed: 700;
+  --z-modal-backdrop: 900;
+  --z-modal: 1000;
+  --z-popover: 1100;
+  --z-tooltip: 1200;
+
+  /* === 觸控目標 (WCAG 建議最小尺寸) === */
+  --touch-target-min: 44px;
+
+  /* === 圓角 === */
+  --radius-none: 0;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-2xl: 24px;
+  --radius-full: 9999px;
+
+  /* === 陰影 (帶玫瑰色調) === */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.6);
+  --shadow-xl: 0 12px 40px rgba(0, 0, 0, 0.7);
+  --shadow-2xl: 0 20px 60px rgba(0, 0, 0, 0.3);
+
+  /* 特定元素陰影 */
+  --shadow-card: 0 8px 30px rgba(0, 0, 0, 0.15);
+  --shadow-card-hover: 0 12px 40px rgba(0, 0, 0, 0.2);
+  --shadow-button: 0 4px 15px rgba(0, 0, 0, 0.1);
+  --shadow-button-hover: 0 8px 25px rgba(0, 0, 0, 0.6);
+  --shadow-like-hover: 0 10px 30px rgba(255, 107, 107, 0.5);
+
+  /* === 容器最大寬度 === */
+  --container-sm: 640px;
+  --container-md: 768px;
+  --container-lg: 1024px;
+  --container-xl: 1200px;
+
+  /* === 斷點 (用於媒體查詢參考) === */
+  /* 注意: CSS 變數不能用於媒體查詢，這裡僅作為文檔參考 */
+  /* --breakpoint-sm: 640px; */
+  /* --breakpoint-md: 768px; */
+  /* --breakpoint-lg: 1024px; */
+  /* --breakpoint-xl: 1280px; */
+}
+
+/* === 全域重置與基礎樣式 === */
+html,
+body {
+  background-color: var(--color-background);
+  color: var(--color-text-primary);
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* Screen Reader Only - 僅對螢幕閱讀器可見 */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
+
+/* 減少動態效果偏好
+ * 策略：
+ * - 裝飾性動畫：完全停止（0.01ms + iteration-count: 1）
+ * - 狀態轉換 transition：保留極短時間（0.15s），讓用戶仍能感知 hover/focus 變化
+ * - 載入指示器 (.spinner/.loader)：保留旋轉動畫，確保功能性回饋
+ * - scroll-behavior：強制非平滑
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.15s !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* 功能性例外：載入指示器必須持續旋轉 */
+  .spinner,
+  .spinner-small,
+  .loader {
+    animation: spin 1s linear infinite !important;
+  }
+}
