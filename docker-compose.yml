@@ -1,72 +1,74 @@
 services:
-  # PostgreSQL 資料庫
-  postgres:
-    image: postgis/postgis:17-3.5
-    platform: linux/amd64
-    container_name: nthu_postgres
+  mysql:
+    image: mysql:8.0
+    container_name: mysql
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: nthu
-      # 密碼可由專案根目錄 .env 覆寫（見 .env.example），未設定時使用開發預設值
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nthu123}
-      POSTGRES_DB: nthu
-    ports:
-      - "127.0.0.1:5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: chatdb
+      MYSQL_USER: chatuser
+      MYSQL_PASSWORD: chatpassword
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U nthu"]
-      interval: 10s
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-prootpassword"]
+      interval: 5s
       timeout: 5s
-      retries: 5
-
-  # Redis 快取
-  redis:
-    image: redis:8-alpine
-    container_name: nthu_redis
-    # 密碼可由專案根目錄 .env 覆寫（見 .env.example），未設定時使用開發預設值
-    command: redis-server --requirepass ${REDIS_PASSWORD:-nthu_redis123}
-    ports:
-      - "127.0.0.1:6379:6379"
+      retries: 10
+    networks:
+      - chatnet
     volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-nthu_redis123}", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # pgAdmin（資料庫管理介面，選用）
-  # pgadmin:
-  #   image: dpage/pgadmin4:latest
-  #   container_name: nthu_pgadmin
-  #   environment:
-  #     PGADMIN_DEFAULT_EMAIL: admin@nthu.com
-  #     PGADMIN_DEFAULT_PASSWORD: admin123
-  #   ports:
-  #     - "5050:80"
-  #   depends_on:
-  #     - postgres
-  #   profiles:
-  #     - admin
-
-  # Mailpit - Email 測試工具 (開發環境)
-  # Web UI: http://localhost:8025
-  # SMTP: localhost:1025
-  mailpit:
-    image: axllent/mailpit:latest
-    container_name: nthu_mailpit
+      - mysql_data:/var/lib/mysql
     ports:
-      - "1025:1025"   # SMTP 端口
-      - "8025:8025"   # Web UI 端口
+      - "3307:3306"
+
+  auth:
+    build: ./auth
+    container_name: auth
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    networks:
+      - chatnet
+
+  server:
+    build: ./server
+    container_name: server
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
     environment:
-      MP_SMTP_AUTH_ACCEPT_ANY: 1
-      MP_SMTP_AUTH_ALLOW_INSECURE: 1
-    healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8025/api/v1/info"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
+      CHAT_SECONDS: "600"     # 每一輪聊幾秒（600 = 10 分鐘；測試時可改成 30）
+      DECIDE_SECONDS: "60"    # 時間到後，選「繼續/離開」的秒數
+    ports:
+      - "8081:8080"
+    networks:
+      - chatnet
+
+  # 網頁版：瀏覽器開 http://<這台電腦的IP>:8082
+  web:
+    build: ./web
+    container_name: web
+    restart: unless-stopped
+    depends_on:
+      - auth
+      - server
+    environment:
+      AUTH_HOST: auth
+      AUTH_PORT: "8080"
+      CHAT_HOST: server
+      CHAT_PORT: "8080"   # 容器之間連線用容器內部的埠
+      WEB_PORT: "8082"
+    ports:
+      - "8082:8082"
+    networks:
+      - chatnet
+
+networks:
+  chatnet:
+    driver: bridge
 
 volumes:
-  postgres_data:
-  redis_data:
+  mysql_data:

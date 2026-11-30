@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>隨機配對聊天室</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #121212;
+    --panel: #1E1E1E;
+    --text: #EDEDED;
+    --muted: #9A9A9A;
+    --accent: #2F6FED;
+    --me: #8DE08A;
+    --me-fg: #10240F;
+    --other: #2C2C2E;
+    --topic: #F2B84B;
+    --topic-fg: #1F1300;
+    --error: #FF6B6B;
+    --line: #3A3A3C;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+  button { font: inherit; cursor: pointer; border: 0; border-radius: 10px; padding: 10px 16px;
+    background: var(--other); color: var(--text); white-space: nowrap; }
+  button:hover:not(:disabled) { filter: brightness(1.15); }
+  button.primary { background: var(--accent); color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  input { font: inherit; font-size: 16px; color: var(--text); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 11px 12px; outline: none; width: 100%; }
+  input:focus { border-color: var(--accent); }
+  .hidden { display: none !important; }
+
+  /* 登入、大廳、等待配對：置中的卡片 */
+  .screen-center { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .card { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 14px; }
+  .card h1 { margin: 0; font-size: 26px; }
+  .card h2 { margin: 0; font-size: 20px; }
+  .hint { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
+  .card label { font-size: 14px; color: var(--muted); display: flex; flex-direction: column; gap: 6px; }
+  .buttons { display: flex; gap: 10px; margin-top: 4px; }
+  .buttons button { flex: 1; }
+  #login-status { min-height: 20px; margin: 0; font-size: 14px; line-height: 1.5; color: var(--error); }
+  #lobby-notice { margin: 0; font-size: 14px; line-height: 1.6; color: var(--topic); }
+  .steps { margin: 0; padding-left: 20px; color: var(--muted); font-size: 14px; line-height: 1.8; }
+  .center { align-items: center; text-align: center; }
+  .spinner { width: 36px; height: 36px; border-radius: 50%; border: 4px solid var(--line);
+    border-top-color: var(--accent); animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* 聊天畫面 */
+  #chat { height: 100%; display: flex; flex-direction: column; max-width: 900px; margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  header .title { flex: 1; min-width: 0; }
+  header .title b { display: block; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header .title span { font-size: 13px; color: var(--muted); }
+  .timer { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .timer.low { color: var(--error); }
+  #topicbar { background: var(--topic); color: var(--topic-fg); padding: 10px 16px; }
+  #topicbar small { display: block; font-size: 12px; font-weight: 700; letter-spacing: 2px; margin-bottom: 2px; }
+  #topicbar div { font-size: 16px; font-weight: 700; line-height: 1.45; }
+  #messages { flex: 1; overflow-y: auto; padding: 16px 20px; background: var(--panel);
+    display: flex; flex-direction: column; gap: 10px; }
+  footer { display: flex; gap: 8px; padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+  footer input { flex: 1; }
+
+  /* 對話泡泡：自己的靠右（綠），對方的靠左 */
+  .msg { display: flex; flex-direction: column; max-width: 72%; }
+  .msg.me { align-self: flex-end; align-items: flex-end; }
+  .msg.other { align-self: flex-start; align-items: flex-start; }
+  .name { font-size: 12px; color: var(--muted); margin: 0 0 4px 12px; }
+  .row { display: flex; align-items: flex-end; gap: 6px; }
+  .msg.me .row { flex-direction: row-reverse; }
+  .bubble { position: relative; padding: 9px 14px; border-radius: 16px; font-size: 16px; line-height: 1.45;
+    white-space: pre-wrap; word-break: break-word; }
+  .msg.me .bubble { background: var(--me); color: var(--me-fg); border-top-right-radius: 4px; }
+  .msg.other .bubble { background: var(--other); color: var(--text); border-top-left-radius: 4px; }
+  .bubble::before { content: ""; position: absolute; top: 0; width: 0; height: 0; border-style: solid; }
+  .msg.me .bubble::before { right: -9px; border-width: 10px 10px 0 0; border-color: var(--me) transparent transparent transparent; }
+  .msg.other .bubble::before { left: -9px; border-width: 10px 0 0 10px; border-color: var(--other) transparent transparent transparent; }
+  .time { font-size: 11px; color: var(--muted); flex: none; }
+
+  .topic { align-self: center; max-width: 85%; background: var(--topic); color: var(--topic-fg);
+    border-radius: 14px; padding: 12px 20px; text-align: center; margin: 6px 0; }
+  .topic small { display: block; font-size: 12px; font-weight: 700; letter-spacing: 2px; margin-bottom: 4px; }
+  .topic div { font-size: 17px; font-weight: 700; line-height: 1.45; }
+  .system { align-self: center; color: var(--muted); font-size: 13px; text-align: center; line-height: 1.5; }
+
+  /* 時間到、等待對方：蓋在聊天畫面上的選擇視窗 */
+  #overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .65); display: flex;
+    align-items: center; justify-content: center; padding: 24px; z-index: 10; }
+  .panel { width: 100%; max-width: 380px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 12px; text-align: center; }
+  .panel h2 { margin: 0; font-size: 22px; }
+  .count { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 18px; }
+  .panel .buttons { flex-direction: column; }
+
+  @media (max-width: 560px) {
+    #messages { padding: 14px 14px; }
+    .msg { max-width: 82%; }
+  }
+</style>
+</head>
+<body>
+
+<section id="login" class="screen-center">
+  <div class="card">
+    <h1>隨機配對聊天室</h1>
+    <p class="hint">第一次使用請輸入想要的帳號密碼，再按「註冊」。<br>帳號不能有空白或冒號，最多 20 個字。</p>
+    <label>帳號<input id="username" autocomplete="username" maxlength="20"></label>
+    <label>密碼<input id="password" type="password" autocomplete="current-password"></label>
+    <div class="buttons">
+      <button id="login-btn" class="primary" disabled>登入</button>
+      <button id="signup-btn" disabled>註冊</button>
+    </div>
+    <p id="login-status">連線中…</p>
+  </div>
+</section>
+
+<section id="lobby" class="screen-center hidden">
+  <div class="card">
+    <h1>隨機配對聊天室</h1>
+    <p id="lobby-notice"></p>
+    <ol class="steps">
+      <li>系統會隨機把你和另一位上線的人放進同一個房間</li>
+      <li>給你們一個題目，先聊 10 分鐘</li>
+      <li>時間到，各自選擇繼續或離開</li>
+      <li>兩個人都想繼續，再決定要換題目，還是繼續聊這一題</li>
+    </ol>
+    <p class="hint">聊天中隨時都可以離開。</p>
+    <button id="find-btn" class="primary">開始配對</button>
+    <p class="hint" id="who"></p>
+  </div>
+</section>
+
+<section id="waiting" class="screen-center hidden">
+  <div class="card center">
+    <div class="spinner"></div>
+    <h2>正在尋找聊天對象…</h2>
+    <p class="hint">有另一個人上線時，就會馬上把你們配在一起。</p>
+    <button id="cancel-btn">取消</button>
+  </div>
+</section>
+
+<section id="chat" class="hidden">
+  <header>
+    <div class="title"><b id="partner"></b><span id="round"></span></div>
+    <div id="timer" class="timer">10:00</div>
+    <button id="leave-btn">離開</button>
+  </header>
+  <div id="topicbar"><small id="topic-cat"></small><div id="topic-text"></div></div>
+  <div id="messages" aria-live="polite"></div>
+  <footer>
+    <input id="input" placeholder="輸入訊息，按 Enter 送出" maxlength="500" autocomplete="off">
+    <button id="send-btn" class="primary">送出</button>
+  </footer>
+</section>
+
+<div id="overlay" class="hidden">
+  <div class="panel">
+    <h2 id="panel-title"></h2>
+    <p id="panel-desc" class="hint"></p>
+    <div id="panel-count" class="count"></div>
+    <div id="panel-buttons" class="buttons"></div>
+  </div>
+</div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const SCREENS = ["login", "lobby", "waiting", "chat"];
+
+  let ws = null;
+  let me = null;        // 登入後的帳號
+  let ended = false;    // 連線已結束，避免重複顯示提示
+  let round = 0;
+  let chatEnd = 0;      // 這一輪結束的時間點（performance.now 的毫秒數）
+  let panelEnd = 0;     // 選擇視窗倒數結束的時間點
+
+  // ---------- 連線 ----------
+
+  function connect() {
+    const scheme = location.protocol === "https:" ? "wss" : "ws";
+    ws = new WebSocket(`${scheme}://${location.host}/ws`);
+    ws.onopen = () => { setLoginBusy(false); showStatus(""); };
+    ws.onmessage = (event) => handle(JSON.parse(event.data));
+    ws.onclose = () => connectionEnded("與伺服器的連線中斷了，請重新整理頁面。");
+  }
+
+  function send(obj) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(obj));
+      return true;
+    }
+    return false;
+  }
+
+  function handle(data) {
+    if (data.type === "auth_result") {
+      if (data.ok) {
+        me = data.username;
+        $("who").textContent = `已登入：${me}`;
+        showLobby("");
+      } else {
+        showStatus(data.message);
+        setLoginBusy(false);
+      }
+    } else if (data.type === "error") {
+      if (!me) { showStatus(data.message); setLoginBusy(false); }
+      else if ($("chat").classList.contains("hidden")) showLobby(data.message);
+      else addSystem(data.message);
+    } else if (data.type === "disconnected") {
+      connectionEnded("聊天伺服器中斷了連線，請重新整理頁面。");
+    } else if (data.event) {
+      handleEvent(data);
+    }
+  }
+
+  function connectionEnded(message) {
+    if (ended) return;
+    ended = true;
+    if (me) {
+      showPanel("連線中斷了", message, 0, [["重新整理", () => location.reload(), true]]);
+    } else {
+      showStatus("無法連線到伺服器，請確認伺服器有啟動後重新整理頁面。");
+      setLoginBusy(true);
+    }
+  }
+
+  // ---------- 畫面切換 ----------
+
+  function show(name) {
+    for (const id of SCREENS) $(id).classList.toggle("hidden", id !== name);
+    hidePanel();
+  }
+
+  function showLobby(notice) {
+    chatEnd = 0;
+    $("lobby-notice").textContent = notice;
+    show("lobby");
+  }
+
+  // ---------- 登入 ----------
+
+  function setLoginBusy(busy) {
+    $("login-btn").disabled = busy;
+    $("signup-btn").disabled = busy;
+  }
+
+  function showStatus(text) {
+    $("login-status").textContent = text;
+  }
+
+  function submitLogin(action) {
+    const username = $("username").value.trim();
+    const password = $("password").value;
+    if (!username || !password) {
+      showStatus("帳號和密碼都要填。");
+      return;
+    }
+    if (send({ type: action, username, password })) {
+      setLoginBusy(true);
+      showStatus("登入中…");
+    }
+  }
+
+  $("login-btn").onclick = () => submitLogin("login");
+  $("signup-btn").onclick = () => submitLogin("signup");
+  $("password").addEventListener("keydown", (e) => {
+    if (isEnter(e)) { e.preventDefault(); submitLogin("login"); }
+  });
+
+  // ---------- 配對與房間流程：伺服器送來的事件 ----------
+
+  function handleEvent(d) {
+    switch (d.event) {
+      case "waiting":
+        show("waiting");
+        break;
+
+      case "matched":  // 配對成功，第一輪開始
+        $("messages").replaceChildren();
+        $("partner").textContent = `和 ${d.partner} 聊天中`;
+        show("chat");
+        addSystem(`配對成功！你和 ${d.partner} 在同一個房間了，先打個招呼吧。`);
+        addTopic(d.topic);
+        beginRound(d);
+        break;
+
+      case "new_round": {  // 兩個人都繼續，開始下一輪
+        beginRound(d);
+        const why = d.reason === "random" ? "你們想的不一樣，由系統幫你們決定：" : "";
+        addSystem(`—— 第 ${d.round} 輪開始 ——`);
+        addSystem(why + (d.kept ? "繼續聊上一個題目" : "換了一個新題目"));
+        if (!d.kept) addTopic(d.topic);
+        break;
+      }
+
+      case "message":
+        addBubble(d.from, d.text, now());
+        break;
+
+      case "time_up":  // 時間到，各自選繼續或離開
+        chatEnd = 0;
+        $("timer").textContent = "時間到";
+        $("input").blur();
+        showPanel("時間到了！", "想繼續聊下去，還是到這裡結束？對方也會同時做選擇，兩個人都選繼續才會繼續。沒有回應會視為離開。",
+          d.decide_seconds, [
+            ["繼續聊", () => send({ type: "decision", choice: "continue" }), true],
+            ["離開", () => send({ type: "decision", choice: "leave" })],
+          ]);
+        break;
+
+      case "decision_wait":
+      case "topic_wait":
+        showPanel("已送出你的選擇", "等待對方決定…", d.decide_seconds, []);
+        break;
+
+      case "topic_choice":  // 兩個人都繼續，投票決定題目
+        showPanel("你們都想繼續！", "接下來要換一個新題目，還是繼續聊這一題？如果你們想的不一樣，系統會幫你們決定。",
+          d.decide_seconds, [
+            ["抽新題目", () => send({ type: "topic_vote", choice: "new" }), true],
+            ["繼續聊這一題", () => send({ type: "topic_vote", choice: "keep" })],
+          ]);
+        break;
+
+      case "partner_left": {
+        const notes = {
+          left: "對方選擇結束對話了。謝謝你們剛剛的交流！",
+          disconnected: "對方已經離線了。",
+          timeout: "對方沒有在時間內回應，這次對話結束了。",
+        };
+        showLobby(notes[d.reason] || "對方離開了。");
+        break;
+      }
+
+      case "left":
+        showLobby(d.reason === "timeout" ? "你沒有在時間內回應，這次對話結束了。"
+                : d.reason === "self" ? "你已離開房間。" : "");
+        break;
+
+      case "error":
+        addSystem(d.message);
+        break;
+    }
+  }
+
+  function beginRound(d) {
+    round = d.round;
+    $("round").textContent = `第 ${round} 輪`;
+    setTopicBar(d.topic);
+    chatEnd = performance.now() + d.remaining * 1000;
+    hidePanel();
+    $("input").disabled = false;
+    $("send-btn").disabled = false;
+    $("input").focus();
+  }
+
+  // ---------- 倒數計時 ----------
+
+  function formatTime(seconds) {
+    const s = Math.max(0, Math.ceil(seconds));
+    return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  }
+
+  // 用本機時鐘從「剩幾秒」往下數，不依賴伺服器和瀏覽器的時間是否一致；到點與否仍由伺服器決定
+  setInterval(() => {
+    const t = performance.now();
+    if (chatEnd) {
+      const left = (chatEnd - t) / 1000;
+      $("timer").textContent = formatTime(left);
+      $("timer").classList.toggle("low", left <= 60);
+    } else {
+      $("timer").classList.remove("low");
+    }
+    if (panelEnd) {
+      $("panel-count").textContent = `剩 ${Math.max(0, Math.ceil((panelEnd - t) / 1000))} 秒`;
+    }
+  }, 250);
+
+  // ---------- 選擇視窗 ----------
+
+  function showPanel(title, desc, seconds, buttons) {
+    $("panel-title").textContent = title;
+    $("panel-desc").textContent = desc;
+    panelEnd = seconds ? performance.now() + seconds * 1000 : 0;
+    $("panel-count").textContent = "";
+    const box = $("panel-buttons");
+    box.replaceChildren();
+    for (const [label, action, primary] of buttons) {
+      const button = el("button", primary ? "primary" : "", label);
+      button.onclick = () => {
+        for (const other of box.children) other.disabled = true;  // 避免連點送出兩次
+        action();
+      };
+      box.append(button);
+    }
+    $("overlay").classList.remove("hidden");
+  }
+
+  function hidePanel() {
+    panelEnd = 0;
+    $("overlay").classList.add("hidden");
+  }
+
+  // ---------- 顯示訊息 ----------
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;  // 用 textContent，訊息裡的 HTML 不會被執行
+    return node;
+  }
+
+  function append(node, force) {
+    const box = $("messages");
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    box.append(node);
+    if (nearBottom || force) box.scrollTop = box.scrollHeight;
+  }
+
+  function addBubble(name, content, time) {
+    const mine = name === me;
+    const wrap = el("div", "msg " + (mine ? "me" : "other"));
+    if (!mine) wrap.append(el("div", "name", name));
+    const row = el("div", "row");
+    row.append(el("div", "bubble", content));
+    if (time) row.append(el("span", "time", time));
+    wrap.append(row);
+    append(wrap, mine);
+  }
+
+  function setTopicBar(topic) {
+    $("topic-cat").textContent = topic.category;
+    $("topic-text").textContent = topic.content;
+  }
+
+  function addTopic(topic) {
+    const card = el("div", "topic");
+    card.append(el("small", "", topic.category), el("div", "", topic.content));
+    append(card, true);
+  }
+
+  function addSystem(text) {
+    append(el("div", "system", text), true);
+  }
+
+  function now() {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+
+  // ---------- 操作 ----------
+
+  // 用中文輸入法選字時按的 Enter 不算，只有真正要送出的 Enter 才送
+  function isEnter(e) {
+    return e.key === "Enter" && !e.isComposing && e.keyCode !== 229;
+  }
+
+  function sendMessage() {
+    const input = $("input");
+    const text = input.value.trim();
+    if (!text || input.disabled) return;
+    if (send({ type: "message", text })) {
+      // 伺服器只會把訊息轉給對方，所以自己先顯示
+      addBubble(me, text, now());
+      input.value = "";
+    }
+  }
+
+  $("send-btn").onclick = sendMessage;
+  $("input").addEventListener("keydown", (e) => {
+    if (isEnter(e)) { e.preventDefault(); sendMessage(); }
+  });
+
+  $("find-btn").onclick = () => {
+    $("lobby-notice").textContent = "";
+    send({ type: "find" });
+  };
+  $("cancel-btn").onclick = () => send({ type: "leave" });
+  $("leave-btn").onclick = () => {
+    if (confirm("確定要離開這個房間嗎？")) send({ type: "leave" });
+  };
+
+  $("username").focus();
+  setLoginBusy(true);
+  connect();
+</script>
+</body>
+</html>

@@ -1,227 +1,184 @@
-# NTHUDating 交友平台
+# 隨機配對聊天室
 
-交友平台 MVP，後端使用 FastAPI，前端使用 Vue 3，資料庫使用 PostgreSQL + PostGIS，並以 Redis 做快取與限流。
+用 Python socket 寫的一對一配對聊天室。按下「開始配對」，系統會隨機把你和另一位上線的人放進同一個房間，給你們一個題目，聊 10 分鐘。時間到之後，兩個人可以選擇繼續或離開。
 
-## 專案來源
-
-本專案衍生自開源專案 [MergeMeet](https://github.com/twtrubiks/MergeMeet)
-（作者 twtrubiks，Apache License 2.0），並在其基礎上修改。
-
-主要變更：
-- 更名為 NTHUDating，重新設計主題樣式與 design token
-- 新增破冰辯論題功能（隨機抽題、訊息型別擴充）
-- Email 服務改為 Gmail SMTP，修正重寄驗證信流程
-- Postgres 綁定 localhost，調整部署設定
-
-授權條款見 [LICENSE](LICENSE)
-
-
-## 功能
-
-| 模組 | 說明 |
-|------|------|
-| 認證系統 | 註冊、登入、Email 驗證碼、密碼重置、JWT |
-| 個人檔案 | 資料編輯、照片上傳、興趣標籤、地理位置 |
-| 探索配對 | 滑動卡片、5 維度加權配對演算法、誰喜歡我、撤銷跳過 |
-| 即時聊天 | WebSocket、圖片訊息、已讀回條、打字指示器、破冰辯論題（隨機抽題） |
-| 安全功能 | 封鎖、檢舉、內容審核、信任分數機制 |
-| 管理後台 | 統計儀表板、檢舉處理、用戶管理 |
-| 通知系統 | 通知中心、未讀計數、即時推送 |
-
-## 技術
-
-| 層級 | 技術 |
-|------|------|
-| 後端 | Python 3.13+、FastAPI、SQLAlchemy 2.0（async）、Alembic |
-| 前端 | Vue 3（Composition API）、Vue Router、Pinia、Vite、Naive UI |
-| 資料庫 | PostgreSQL 17 + PostGIS 3.5 |
-| 快取 | Redis 8 |
-| 開發基礎設施 | Docker Compose（PostgreSQL、Redis、Mailpit） |
-
-### 配對演算法
-
-以五個維度加權評分：
-
-| 維度 | 權重 | 說明 |
-|------|------|------|
-| 興趣匹配 | 50% | 每個共同興趣 10 分，最高 50 分 |
-| 地理距離 | 20% | 使用 PostGIS 計算，越近分數越高 |
-| 活躍度 | 20% | 依最後上線時間評分 |
-| 檔案完整度 | 5% | 照片數量與自我介紹 |
-| 信任分數 | 5% | 用戶信譽評分 |
+用 Docker 一個指令啟動，用瀏覽器就能進入，手機也可以。
 
 ## 快速開始
 
-以下步驟以 macOS 為例，會在你自己的電腦上架起一套獨立的網站（資料庫是空的，需要自己註冊帳號）。
+1. 安裝並打開 [Docker Desktop](https://www.docker.com/products/docker-desktop/)，等它顯示 running。
+2. 在專案資料夾執行：
 
-### 前置需求
+   ```bash
+   docker compose up -d --build
+   ```
 
-先安裝好這三樣，並把 Docker Desktop 打開：
+3. 瀏覽器打開 **http://localhost:8082**
+4. 輸入想要的帳號密碼，按「**註冊**」，進入大廳。
+5. **再開另一個瀏覽器視窗（或用手機）**，註冊另一個帳號，兩邊都按「開始配對」就會配在一起。
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/)
-- Python 3.13+
-- Node.js 24+
+第一次啟動要等資料庫初始化，大約一分鐘。打不開的話等一下再重新整理。
 
-### 1.下載專案
+> 配對需要兩個不同的帳號。同一個帳號開兩個分頁不會被配在一起。
+
+## 聊天流程
+
+```text
+開始配對 ──→ 等待另一個人 ──→ 配對成功，系統給一個題目
+                                    │
+                              聊 10 分鐘（隨時可以離開）
+                                    │
+                          時間到：各自選「繼續」或「離開」
+                           ┌────────┴────────┐
+                       有人離開            兩個人都繼續
+                     房間關閉，             各自投票：「抽新題目」
+                     回到大廳               或「繼續聊這一題」
+                                                │
+                                      再聊 10 分鐘（第 2 輪…）
+```
+
+規則細節：
+
+| 情況 | 結果 |
+|------|------|
+| 配對 | 優先配到沒聊過的人；同一個帳號不會配到自己 |
+| 時間到，一方選離開 | 房間關閉，另一方會收到通知，可以重新配對 |
+| 時間到，沒有在 60 秒內選擇 | 視為離開 |
+| 先選「繼續」的人 | 看不到對方選什麼，等兩邊都選完才揭曉，避免互相影響 |
+| 兩個人都繼續，題目投票一致 | 照投票結果（新題目 / 繼續聊這題） |
+| 兩個人都繼續，題目投票不同 | 系統隨機決定，並告訴雙方這是系統決定的 |
+| 抽新題目 | 同一個房間不會抽到已經聊過的題目 |
+| 任何一方斷線或關閉網頁 | 視為離開 |
+
+聊天內容只會即時轉給對方，**不會存進資料庫**。
+
+## 題庫
+
+題目在 `server/topics.py`，分成「價值觀與人生」「選擇與兩難」「科技與未來」「社會與生活」「回憶與自我」「人與人之間」六類，共 57 題。出題原則：
+
+- 開放式，問「你怎麼想、你的經驗」，不要求站在哪一邊，陌生人也能很快聊起來
+- 不預設性別角色
+- 避開容易吵起來的政治與宗教議題
+
+要新增或刪除題目，直接改 `topics.py`，再重新啟動 server（`docker compose up -d --build`）。server 啟動時會把資料庫的 `chat_topics` 資料表同步成 `topics.py` 的內容。
+
+## 調整時間
+
+在 `docker-compose.yml` 的 `server` 服務裡：
+
+| 設定 | 預設 | 說明 |
+|------|------|------|
+| `CHAT_SECONDS` | 600 | 每一輪聊幾秒。測試流程時改成 `30` 會方便很多 |
+| `DECIDE_SECONDS` | 60 | 時間到之後，選擇「繼續/離開」的秒數 |
+
+改完執行 `docker compose up -d --build`。
+
+## 跨裝置連線
+
+| 在哪裡開 | 網址 |
+|------|------|
+| 跑 Docker 的這台電腦 | http://localhost:8082 |
+| 同一個網路的其他電腦或手機 | `http://<這台電腦的 IP>:8082` |
+
+查這台電腦的 IP：
 
 ```bash
-git clone https://github.com/CypherYang/NTHUDating.git
-cd NTHUDating
+ipconfig getifaddr en0        # macOS
+ipconfig                      # Windows，看「IPv4 位址」
 ```
 
-### 2.確認docker正常
-```bash
-docker info > /dev/null && echo "Docker 正常"
-```
-### 3.啟動docker(在專案目錄下)
-```bash
-docker compose up -d
-docker compose ps
-```
-要看到 `nthu_postgres`、`nthu_redis`、`nthu_mailpit` 三個容器都在執行。
+會得到類似 `192.168.1.10` 的數字，其他裝置就打開 http://192.168.1.10:8082 。
 
-### 4.設定後端
-```bash
-cd backend
-python3.13 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-pip install -r requirements-test.txt
-pip install -r requirements-dev.txt
-pip install greenlet
-pre-commit install
-```
-只想把網站跑起來、不打算改程式的話，`requirements-test.txt`、`requirements-dev.txt` 和 `pre-commit install` 這三行可以略過。
+## 桌面圖形版與終端機版（舊版，不支援配對）
 
-### 5.建立環境變數與資料表
+`client/gui_client.py` 和 `client/client.py` 是改成配對制之前的版本，協定已經不相容，**目前不能使用**。需要的話要另外改寫成新協定（見下方「通訊協定」）。
+
+## 停止與清除
 
 ```bash
-[ -f .env ] || cp .env.example .env     # 只有還沒有 .env 時才會建立，不會蓋掉已經改好的設定
-alembic upgrade head
-python scripts/init_interest_tags.py
+docker compose down              # 停止，資料保留
+docker compose down -v           # 停止並清空資料庫（帳號都會不見）
+docker compose down -v --rmi all # 再加上刪除這個專案建置的映像檔
 ```
 
-`.env` 用預設值就能在本機執行，不需要修改。`alembic upgrade head` 會建立所有資料表與 100 題破冰題庫，第三行會建立興趣標籤。
+### 清空整台電腦的 Docker
 
-### 6.設定前端
+> **警告**：下面三行會刪除**整台電腦上所有**的 Docker 容器、資料和映像檔，包括其他專案的資料庫。只清這個專案的話，用上面的 `docker compose down -v --rmi all` 就夠了。
 
 ```bash
-cd ../frontend
-npm install
+docker rm -f $(docker ps -aq)                # 刪除所有容器
+docker volume rm -f $(docker volume ls -q)   # 刪除所有資料
+docker rmi -f $(docker images -aq)           # 刪除所有映像檔
 ```
-
-### 7.啟動後端（這個終端機視窗保持開著）
-
-```bash
-cd ../backend
-source venv/bin/activate
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
-
-### 8.啟動前端（開新的終端機視窗）
-
-新視窗要先進到專案的 `frontend` 資料夾：
-
-```bash
-cd NTHUDating/frontend
-npm run dev -- --host 0.0.0.0
-```
-
-### 9.開啟網站
-
-瀏覽器開 http://localhost:5173 ，註冊一個帳號。
-
-註冊後需要輸入 Email 驗證碼。預設設定下驗證信不會真的寄出，而是被 Mailpit 攔下來，到 http://localhost:8025 就能看到驗證碼。
-
-## 之後每次啟動
-
-第一次設定完成後，之後只需要在專案目錄下執行：
-
-```bash
-docker compose up -d
-cd backend && source venv/bin/activate && uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
-
-另開一個終端機視窗，同樣在專案目錄下：
-
-```bash
-cd frontend && npm run dev -- --host 0.0.0.0
-```
-
-## 進階設定
-
-修改 `backend/.env` 之後，都要重新啟動後端才會生效。
-
-### 讓同一個網路的其他裝置連進來
-
-1. 在執行服務的電腦上查看 IP：`ipconfig getifaddr en0`
-2. 把 `backend/.env` 的這兩行改成你的 IP（以 `192.168.1.10` 為例）：
-
-```
-FRONTEND_URL=http://192.168.1.10:5173
-BACKEND_CORS_ORIGINS=["http://localhost:5173","http://192.168.1.10:5173"]
-```
-
-3. 重新啟動後端，其他裝置用 `http://192.168.1.10:5173` 開啟。
-
-### 把驗證信寄到真實信箱（Gmail）
-
-1. Google 帳號開啟兩步驟驗證，到 https://myaccount.google.com/apppasswords 產生一組 16 碼的應用程式密碼。
-2. 把 `backend/.env` 的 SMTP 設定改成：
-
-```
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=465
-SMTP_USER=你的帳號@gmail.com
-SMTP_PASSWORD=16碼應用程式密碼
-SMTP_FROM_EMAIL=你的帳號@gmail.com
-SMTP_FROM_NAME=NTHUDating
-SMTP_TLS=true
-```
-
-port 必須是 465。`.env` 不會上傳到 GitHub，密碼請勿寫進其他檔案。
 
 ## 常見問題
 
 | 狀況 | 處理方式 |
 |------|------|
-| `docker compose up` 出現 `no matching manifest for linux/arm64` | 確認 `docker-compose.yml` 的 postgres 服務有 `platform: linux/amd64` |
-| 註冊或登入失敗，後端出現 `Connection refused` | Docker 容器沒有啟動，執行 `docker compose up -d` |
-| 執行 `init_interest_tags.py` 出現 `greenlet library is required` | 執行 `pip install greenlet` |
-| 收不到驗證信 | 預設是寄到 Mailpit，到 http://localhost:8025 查看；使用 Gmail 時檢查應用程式密碼與 port 465 |
-| 其他裝置開得了網頁但無法註冊登入 | `backend/.env` 的 `FRONTEND_URL`、`BACKEND_CORS_ORIGINS` 沒有改成實際 IP，或改完沒有重啟後端 |
-| 改了 `.env` 沒有效果 | `.env` 只在後端啟動時讀取，需要重新啟動後端 |
-
-Windows 使用者：啟用虛擬環境的指令是 `venv\Scripts\activate`，查看 IP 用 `ipconfig`，其餘步驟相同。這份專案只在 macOS 上實際執行過。
-
-預設的資料庫與 Redis 密碼是公開的開發用密碼，僅適合在自己的電腦上執行，不要直接用來架設對外的正式網站。
-
+| 網頁顯示「無法連上這個網站」 | 執行 `docker compose ps` 確認 `web` 有在跑；沒有的話執行 `docker compose up -d --build`。網址是 `http://`，埠是 8082 |
+| 其他裝置打不開網頁 | 不能用 `localhost`，要用 `http://<IP>:8082`；確認在同一個網路、防火牆沒擋 8082。學校 Wi-Fi 常會擋裝置互連，改用手機熱點 |
+| 一直停在「正在尋找聊天對象」 | 需要另一個**不同帳號**的人也按「開始配對」。自己測試的話，用另一個瀏覽器視窗註冊第二個帳號 |
+| 網頁顯示「與伺服器的連線中斷了」 | 伺服器重新啟動或關掉了，重新整理頁面再登入一次 |
+| `docker compose` 找不到指令或連不到 Docker | Docker Desktop 沒有打開，打開後等它顯示 running |
+| 登入時顯示「帳號或密碼錯誤」 | 帳號還沒註冊，或密碼打錯。第一次使用要按「註冊」 |
+| 改了程式但沒有效果 | 要加 `--build` 重新建置：`docker compose up -d --build` |
 
 ## 專案結構
 
 ```text
-NTHUDating/
-├── backend/
-│   ├── app/
-│   │   ├── api/          # API 路由
-│   │   ├── core/         # 設定、資料庫、安全、Cookie、限流
-│   │   ├── middleware/   # 安全標頭、最後上線時間
-│   │   ├── models/       # SQLAlchemy 模型
-│   │   ├── schemas/      # Pydantic 驗證格式
-│   │   ├── services/     # 業務邏輯（配對、信任分數、寄信、照片審核）
-│   │   ├── websocket/    # WebSocket 連線管理
-│   │   └── main.py       # 應用程式入口
-│   ├── alembic/          # 資料庫遷移
-│   ├── scripts/          # 初始化腳本
-│   ├── tests/            # pytest 測試
-│   └── uploads/          # 上傳的照片與檔案（執行時產生，不納入版本控制）
-├── frontend/
-│   └── src/
-│       ├── views/        # 頁面
-│       ├── components/   # 共用元件
-│       ├── stores/       # Pinia 狀態
-│       ├── router/       # 路由
-│       ├── api/          # API 客戶端
-│       └── assets/styles/tokens.css  # 色彩與樣式變數
-└── docker-compose.yml    # 基礎服務設定
+final_project/
+├── auth/                  驗證服務（port 8080）
+│   └── auth.py            註冊、登入
+├── server/                聊天服務（port 8081）
+│   ├── server.py          配對、房間、計時、訊息轉送
+│   └── topics.py          題庫，啟動時同步到資料庫
+├── web/                   網頁版（port 8082）
+│   ├── gateway.py         轉接服務：提供網頁，並把 WebSocket 轉成 TCP
+│   └── static/index.html  網頁介面
+├── client/                舊版 client（不支援配對）
+└── docker-compose.yml     MySQL、auth、server、web 四個服務
 ```
+
+## 技術架構
+
+```text
+瀏覽器（電腦或手機）
+   │  WebSocket
+   ▼
+web :8082  轉接服務 ──┐
+                      │  TCP socket，一行一則 JSON
+                      ├──→ auth   :8080   註冊、登入
+                      └──→ server :8081   配對、房間、計時、訊息轉送
+                                │
+                                └──→ MySQL :3307   帳號、題庫
+```
+
+### 通訊協定
+
+每則訊息是一行 JSON。TCP 是串流，所以用換行符號切出每一則。
+
+| 方向 | 內容 |
+|------|------|
+| client → server | `find`（開始配對）、`message`、`decision`（`continue` / `leave`）、`topic_vote`（`new` / `keep`）、`leave` |
+| server → client | `waiting`、`matched`、`message`、`time_up`、`decision_wait`、`topic_choice`、`topic_wait`、`new_round`、`partner_left`、`left`、`error` |
+
+### 設計重點
+
+- **房間狀態機**：每個房間有三種狀態：`chatting`（聊天中）→ `deciding`（時間到，等兩人選繼續或離開）→ `topic_choice`（兩人都繼續，等題目投票）→ 回到 `chatting`。狀態轉換都由 server 決定，client 只負責顯示和送出選擇。
+- **計時由 server 負責**：server 有一條背景執行緒，每 0.5 秒檢查哪個房間的時間到了。瀏覽器只是照 server 告知的「剩幾秒」倒數顯示，不會影響結果。
+- **threading**：auth 和 server 每個連線開一條執行緒；配對佇列、房間、玩家名單都由同一把鎖保護，避免兩個人同時按配對時被重複配對。
+- **網頁版轉接服務**：瀏覽器不能直接開 TCP socket，所以 `web/gateway.py` 把 WebSocket 訊息轉成 server 的協定。使用者名稱由轉接服務在登入成功後自己填入，不採用瀏覽器送來的值，所以無法冒充別人。WebSocket 的握手與資料框是照 RFC 6455 自己實作的，只用 Python 標準函式庫。
+
+| 技術 | 用途 |
+|------|------|
+| Python 3.11 | auth、server、web 的開發語言 |
+| socket（TCP） | gateway 與 auth、server 之間的連線 |
+| threading | 同時服務多個連線、房間計時 |
+| asyncio + WebSocket | 網頁版的轉接服務 |
+| HTML / CSS / JavaScript | 網頁介面，沒有使用框架 |
+| MySQL 8.0 | 儲存帳號與題庫 |
+| Docker Compose | 一個指令啟動四個服務 |
+
+## 注意事項
+
+這是課程專案。為了方便開發，密碼目前以明文儲存在資料庫，資料庫連線設定也直接放在專案裡。
