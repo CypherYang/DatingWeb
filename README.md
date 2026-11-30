@@ -13,7 +13,7 @@
 - Email 服務改為 Gmail SMTP，修正重寄驗證信流程
 - Postgres 綁定 localhost，調整部署設定
 
-授權條款見 [LICENSE](LICENSE)，歸屬聲明見 [NOTICE](NOTICE)。
+授權條款見 [LICENSE](LICENSE)
 
 
 ## 功能
