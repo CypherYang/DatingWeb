@@ -312,7 +312,7 @@ def forward_message(player, text):
             send_event(player, "error", message="你還沒有配對到聊天對象")
             return
         send_event(other_player(room, player), "message", **{"from": player.username, "text": text[:MAX_MESSAGE_CHARS]})
-    print(f"{YELLOW}[room {room.id}] {player.username}: {text}{RESET}")
+    print(f"{YELLOW}[room {room.id}] {player.username}: {len(text)} chars{RESET}")
 
 
 def handle_decision(player, choice):
