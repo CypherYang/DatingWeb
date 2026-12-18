@@ -3,6 +3,7 @@ import socket
 import threading
 import json
 import os
+import bcrypt#密碼雜湊套件
 import pymysql#Python 連接 MySQL 的驅動套件
 from dotenv import load_dotenv
 
@@ -35,7 +36,7 @@ def init_tables(conn):
                 CREATE TABLE IF NOT EXISTS users (
                     id INT PRIMARY KEY AUTO_INCREMENT,
                     username VARCHAR(255),
-                    password VARCHAR(255)
+                    password_hash VARCHAR(255)
                 );
                 """
             )
@@ -43,22 +44,22 @@ def init_tables(conn):
         else:
             print(f"{GREEN}Users table already exists!{RESET}")
 
-        cur.execute("SHOW TABLES LIKE 'messages';")
-        if cur.fetchone() is None:#檢查並建立 messages 表
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS messages (
-                    id INT PRIMARY KEY AUTO_INCREMENT,
-                    username VARCHAR(255),
-                    message TEXT,
-                    ip VARCHAR(45),
-                    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                );
-                """
-            )
-            print(f"{GREEN}Messages table created successfully!{RESET}")
-        else:
-            print(f"{GREEN}Messages table already exists!{RESET}")
+#密碼雜湊函式
+#bcrypt 是單向的：算得出雜湊值，但沒辦法從雜湊值反推回原始密碼。
+#gensalt() 每次產生不同的 salt，所以兩個人用同樣的密碼，存進資料庫的值也不一樣。
+def hash_password(password):
+    #bcrypt 只看前 72 個 byte，超過的部分直接截掉，避免套件丟出例外
+    return bcrypt.hashpw(password.encode("utf-8")[:72], bcrypt.gensalt()).decode("utf-8")
+
+
+#驗證輸入的密碼是否符合資料庫裡存的雜湊值
+def verify_password(password, stored_hash):
+    try:
+        return bcrypt.checkpw(password.encode("utf-8")[:72], stored_hash.encode("utf-8"))
+    except ValueError:
+        #資料庫裡的值不是合法的 bcrypt 雜湊（例如舊版留下的明文），一律當作驗證失敗
+        return False
+
 
 #使用者查詢/新增輔助函式
 def username_exists(conn, username):
@@ -67,19 +68,19 @@ def username_exists(conn, username):
         (count,) = cur.fetchone()#解構賦值，把查詢結果的第一欄取出成 count
         return count > 0
 
-#依 username 查出資料庫中儲存的密碼字串
-def get_stored_password(conn, username):
+#依 username 查出資料庫中儲存的密碼雜湊值
+def get_stored_hash(conn, username):
     with conn.cursor() as cur:
-        cur.execute("SELECT password FROM users WHERE username = %s;", (username,))
+        cur.execute("SELECT password_hash FROM users WHERE username = %s;", (username,))
         row = cur.fetchone()
         return row[0] if row else ""
 
-#新使用者的帳號密碼寫入資料庫
+#新使用者寫入資料庫，密碼一律先雜湊，明文不會離開這個函式
 def insert_user(conn, username, password):
     with conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO users (username, password) VALUES (%s, %s);",
-            (username, password),
+            "INSERT INTO users (username, password_hash) VALUES (%s, %s);",
+            (username, hash_password(password)),
         )
     return True
 
@@ -125,13 +126,13 @@ def handle_client(client_socket, addr):
                 elif msg_type == "login":
                     username = message.get("username", "")
                     password = message.get("password", "")
-                    stored_password = get_stored_password(db_conn, username)
-                    if not stored_password:
+                    stored_hash = get_stored_hash(db_conn, username)
+                    if not stored_hash:
                         # 帳號不存在時也要回覆，否則客戶端會一直等不到回應而卡住
-                        print("Error retrieving stored password")
+                        print("Error retrieving stored password hash")
                         send_line(client_socket, "帳號或密碼錯誤!")
                         continue
-                    if stored_password == password:
+                    if verify_password(password, stored_hash):
                         send_line(client_socket, "登入成功")
                     else:
                         send_line(client_socket, "帳號或密碼錯誤!")
