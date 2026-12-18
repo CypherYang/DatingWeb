@@ -219,25 +219,7 @@ web :8082  轉接服務 ──┐
 
 ## 安全性
 
-做了的部分：
-
 - **密碼以 bcrypt 雜湊儲存**，每個帳號有獨立的 salt，所以兩個人用同樣的密碼，資料庫裡的值也不一樣，沒辦法用單一彩虹表一次破解多個帳號，也無法從雜湊值反推回原始密碼。登入時用 `bcrypt.checkpw()` 比對，不做字串相等比較。
 - **聊天內容不寫進資料庫**，server 的 log 只記訊息長度。
 - **使用者名稱由 gateway 在登入成功後自己填入**，不信任瀏覽器送來的值，所以無法冒充其他使用者。
 
-還沒處理的部分（這是課程專案）：
-
-- 瀏覽器到伺服器之間**沒有 TLS**，密碼在傳輸過程中仍是明文。雜湊保護的是「資料庫外洩」這個情境，不是「連線被竊聽」。
-- 資料庫帳密直接放在 `docker-compose.yml` 和 `.env` 裡，開發預設值沒有改過。
-- 沒有登入失敗次數限制，也沒有 session 或 token 機制。
-
-## 關於這個 repo 的歷史
-
-`git log` 往回翻會看到第一個 commit 是 `Initial commit: NTHUDating`，那是另一個專案（FastAPI + Vue 的交友平台）。這個聊天室是後來用 GitHub 的 upload 疊上來的，並覆寫了 `README.md` 和 `docker-compose.yml`；NTHUDating 的 `backend/`、`frontend/` 等檔案已於 commit `482ce71` 移除，目前 repo 只剩聊天室。
-
-要取回舊檔案：
-
-```bash
-git checkout 70dfcae -- backend frontend        # 取回特定目錄
-git worktree add ../NTHUDating 70dfcae          # 或整包開在旁邊的資料夾
-```
