@@ -1,25 +1,46 @@
 # 隨機配對聊天室
 
-用 Python socket 寫的一對一配對聊天室。按下「開始配對」，系統會隨機把你和另一位上線的人放進同一個房間，給你們一個題目，聊 10 分鐘。時間到之後，兩個人可以選擇繼續或離開。
+用 Python socket 寫的一對一配對聊天室。按下「開始配對」，系統會隨機把你和另一位上線的人放進同一個房間，給你們一個題目，聊 10 分鐘。時間到之後，兩個人各自選擇繼續或離開。
 
 用 Docker 一個指令啟動，用瀏覽器就能進入，手機也可以。
 
 ## 快速開始
 
 1. 安裝並打開 [Docker Desktop](https://www.docker.com/products/docker-desktop/)，等它顯示 running。
-2. 在專案資料夾執行：
+
+2. 取得程式並建立資料庫連線設定。`auth/` 和 `server/` 各需要一個 `.env`，裡面放資料庫帳密；這個檔案被 `.gitignore` 排除，所以剛 clone 下來不會有，**少了它兩個服務會連不上 MySQL**：
+
+   ```bash
+   git clone https://github.com/CypherYang/DatingWeb.git
+   cd DatingWeb
+   printf 'DATABASE_HOST=mysql\nDATABASE_USER=chatuser\nDATABASE_PASSWORD=chatpassword\nDATABASE_NAME=chatdb\n' | tee auth/.env server/.env
+   ```
+
+   值要跟 `docker-compose.yml` 裡 `mysql` 服務的設定一致。`DATABASE_HOST` 填 `mysql`（容器之間用服務名稱連線，不是 `localhost`）。
+
+3. 啟動：
 
    ```bash
    docker compose up -d --build
    ```
 
-3. 瀏覽器打開 **http://localhost:8082**
-4. 輸入想要的帳號密碼，按「**註冊**」，進入大廳。
-5. **再開另一個瀏覽器視窗（或用手機）**，註冊另一個帳號，兩邊都按「開始配對」就會配在一起。
+4. 瀏覽器打開 **http://localhost:8082**
 
-第一次啟動要等資料庫初始化，大約一分鐘。打不開的話等一下再重新整理。
+5. 輸入想要的帳號密碼，按「**註冊**」，進入大廳。
+
+6. **再開另一個瀏覽器視窗（或用手機）**，註冊另一個帳號，兩邊都按「開始配對」就會配在一起。
+
+第一次啟動要下載映像檔並初始化資料庫，大約一到兩分鐘。打不開的話等一下再重新整理。
 
 > 配對需要兩個不同的帳號。同一個帳號開兩個分頁不會被配在一起。
+
+確認四個服務都正常：
+
+```bash
+docker compose ps                      # 四個都要是 running，mysql 會標 healthy
+docker compose logs auth | tail -5     # 要看到 Auth server is listening on port 8080
+docker compose logs server | tail -5   # 要看到 Topics synced 與 Chat server is listening
+```
 
 ## 聊天流程
 
@@ -50,7 +71,7 @@
 | 抽新題目 | 同一個房間不會抽到已經聊過的題目 |
 | 任何一方斷線或關閉網頁 | 視為離開 |
 
-聊天內容只會即時轉給對方，**不會存進資料庫**。
+聊天內容只會即時轉給對方，**不會存進資料庫**，server 的 log 也只記訊息長度不記內容。
 
 ## 題庫
 
@@ -71,7 +92,7 @@
 | `CHAT_SECONDS` | 600 | 每一輪聊幾秒。測試流程時改成 `30` 會方便很多 |
 | `DECIDE_SECONDS` | 60 | 時間到之後，選擇「繼續/離開」的秒數 |
 
-改完執行 `docker compose up -d --build`。
+改完執行 `docker compose up -d --build`。要測「時間到」之後的流程，把兩個值調短，然後兩邊都不要主動離開，等倒數歸零。
 
 ## 跨裝置連線
 
@@ -115,6 +136,9 @@ docker rmi -f $(docker images -aq)           # 刪除所有映像檔
 
 | 狀況 | 處理方式 |
 |------|------|
+| `Conflict. The container name "/mysql" is already in use` | 容器名稱是寫死的（`mysql`、`auth`、`server`、`web`），你有另一份這個專案的副本還在跑。到那個資料夾執行 `docker compose down`，或 `docker rm -f mysql auth server web` |
+| auth / server 一直重啟，log 出現 `Can't connect to MySQL server` | `auth/.env` 或 `server/.env` 不存在或內容不對，見「快速開始」第 2 步 |
+| 資料庫出現 `Unknown column 'password_hash'` | 資料庫是舊版 schema 留下來的。執行 `docker compose down -v` 清掉再重建（帳號要重新註冊） |
 | 網頁顯示「無法連上這個網站」 | 執行 `docker compose ps` 確認 `web` 有在跑；沒有的話執行 `docker compose up -d --build`。網址是 `http://`，埠是 8082 |
 | 其他裝置打不開網頁 | 不能用 `localhost`，要用 `http://<IP>:8082`；確認在同一個網路、防火牆沒擋 8082。學校 Wi-Fi 常會擋裝置互連，改用手機熱點 |
 | 一直停在「正在尋找聊天對象」 | 需要另一個**不同帳號**的人也按「開始配對」。自己測試的話，用另一個瀏覽器視窗註冊第二個帳號 |
@@ -122,16 +146,20 @@ docker rmi -f $(docker images -aq)           # 刪除所有映像檔
 | `docker compose` 找不到指令或連不到 Docker | Docker Desktop 沒有打開，打開後等它顯示 running |
 | 登入時顯示「帳號或密碼錯誤」 | 帳號還沒註冊，或密碼打錯。第一次使用要按「註冊」 |
 | 改了程式但沒有效果 | 要加 `--build` 重新建置：`docker compose up -d --build` |
+| 其中一個埠被占用 | `lsof -i :8080 -i :8081 -i :8082 -i :3307` 查是誰占的，關掉它或改 `docker-compose.yml` 裡對外的埠 |
 
 ## 專案結構
 
 ```text
-final_project/
+DatingWeb/
 ├── auth/                  驗證服務（port 8080）
-│   └── auth.py            註冊、登入
+│   ├── auth.py            註冊、登入、密碼雜湊
+│   ├── requirements.txt   pymysql、bcrypt
+│   └── .env               資料庫連線設定（自己建立，不進版控）
 ├── server/                聊天服務（port 8081）
 │   ├── server.py          配對、房間、計時、訊息轉送
-│   └── topics.py          題庫，啟動時同步到資料庫
+│   ├── topics.py          題庫，啟動時同步到資料庫
+│   └── .env               資料庫連線設定（自己建立，不進版控）
 ├── web/                   網頁版（port 8082）
 │   ├── gateway.py         轉接服務：提供網頁，並把 WebSocket 轉成 TCP
 │   └── static/index.html  網頁介面
@@ -152,6 +180,15 @@ web :8082  轉接服務 ──┐
                                 │
                                 └──→ MySQL :3307   帳號、題庫
 ```
+
+### 資料庫
+
+| 資料表 | 內容 |
+|------|------|
+| `users` | `id`、`username`、`password_hash`（bcrypt 雜湊值，不是明文） |
+| `chat_topics` | 題庫，server 啟動時與 `topics.py` 同步 |
+
+聊天訊息沒有對應的資料表，內容不落地。
 
 ### 通訊協定
 
@@ -176,11 +213,31 @@ web :8082  轉接服務 ──┐
 | threading | 同時服務多個連線、房間計時 |
 | asyncio + WebSocket | 網頁版的轉接服務 |
 | HTML / CSS / JavaScript | 網頁介面，沒有使用框架 |
+| bcrypt | 密碼雜湊 |
 | MySQL 8.0 | 儲存帳號與題庫 |
 | Docker Compose | 一個指令啟動四個服務 |
 
-## 注意事項
+## 安全性
 
-這是課程專案。密碼以 bcrypt 雜湊後儲存（每個帳號有獨立的 salt），資料庫裡看不到明文密碼，也無法從雜湊值反推回原始密碼。聊天內容本來就不會寫進資料庫。
+做了的部分：
 
-還沒處理的部分：資料庫連線設定直接放在專案裡（`auth/.env`、`server/.env`），而且瀏覽器到伺服器之間沒有 TLS，所以密碼在傳輸過程中仍是明文 —— 雜湊保護的是「資料庫外洩」這個情境，不是「連線被竊聽」。
+- **密碼以 bcrypt 雜湊儲存**，每個帳號有獨立的 salt，所以兩個人用同樣的密碼，資料庫裡的值也不一樣，沒辦法用單一彩虹表一次破解多個帳號，也無法從雜湊值反推回原始密碼。登入時用 `bcrypt.checkpw()` 比對，不做字串相等比較。
+- **聊天內容不寫進資料庫**，server 的 log 只記訊息長度。
+- **使用者名稱由 gateway 在登入成功後自己填入**，不信任瀏覽器送來的值，所以無法冒充其他使用者。
+
+還沒處理的部分（這是課程專案）：
+
+- 瀏覽器到伺服器之間**沒有 TLS**，密碼在傳輸過程中仍是明文。雜湊保護的是「資料庫外洩」這個情境，不是「連線被竊聽」。
+- 資料庫帳密直接放在 `docker-compose.yml` 和 `.env` 裡，開發預設值沒有改過。
+- 沒有登入失敗次數限制，也沒有 session 或 token 機制。
+
+## 關於這個 repo 的歷史
+
+`git log` 往回翻會看到第一個 commit 是 `Initial commit: NTHUDating`，那是另一個專案（FastAPI + Vue 的交友平台）。這個聊天室是後來用 GitHub 的 upload 疊上來的，並覆寫了 `README.md` 和 `docker-compose.yml`；NTHUDating 的 `backend/`、`frontend/` 等檔案已於 commit `482ce71` 移除，目前 repo 只剩聊天室。
+
+要取回舊檔案：
+
+```bash
+git checkout 70dfcae -- backend frontend        # 取回特定目錄
+git worktree add ../NTHUDating 70dfcae          # 或整包開在旁邊的資料夾
+```
