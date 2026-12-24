@@ -14,6 +14,7 @@
 
 import json
 import os
+import queue
 import random
 import socket
 import threading
@@ -32,6 +33,7 @@ CHAT_SECONDS = int(os.getenv("CHAT_SECONDS", "600"))  # 每一輪聊多久
 DECIDE_SECONDS = int(os.getenv("DECIDE_SECONDS", "60"))  # 選「繼續/離開」的時間，沒回應視為離開
 MAX_MESSAGE_CHARS = 500
 MAX_USERNAME_CHARS = 20
+MAX_PENDING_LINES = 100  # 每條連線最多積壓幾則待送訊息
 
 GREEN = "\033[32m"
 RED = "\033[31m"
@@ -134,11 +136,38 @@ def sync_topics(conn):
 # ---------- 傳送 ----------
 
 
+outboxes = {}  # socket -> 待送訊息的 Queue
+
+
 def send_line(sock, text):
+    """只把訊息放進佇列，不會阻塞，所以持有 lock 時呼叫也安全。"""
+    outbox = outboxes.get(sock)
+    if outbox is None:
+        return
     try:
-        sock.sendall((text + "\n").encode("utf-8"))
+        outbox.put_nowait((text + "\n").encode("utf-8"))
+    except queue.Full:  # 對方一直不收，直接斷線
+        shutdown(sock)
+
+
+def shutdown(sock):
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
     except OSError:
         pass
+
+
+def writer(sock, outbox):
+    """每條連線一條傳送執行緒，慢的連線只會卡住自己。"""
+    while True:
+        data = outbox.get()
+        if data is None:
+            break
+        try:
+            sock.sendall(data)
+        except OSError:
+            shutdown(sock)
+            break
 
 
 def send_event(player, event, **fields):
@@ -381,6 +410,10 @@ def ticker():
 def handle_client(client_socket, addr):
     print(f"New connection from {addr}")
     buffer = ""
+    outbox = queue.Queue(maxsize=MAX_PENDING_LINES)
+    outboxes[client_socket] = outbox
+    sender = threading.Thread(target=writer, args=(client_socket, outbox), daemon=True)
+    sender.start()
     try:
         while True:
             data = client_socket.recv(4096)
@@ -433,6 +466,13 @@ def handle_client(client_socket, addr):
         player = players.pop(client_socket, None)
         if player is not None:
             disconnect(player)
+        outboxes.pop(client_socket, None)
+        shutdown(client_socket)  # 讓卡在 sendall 的傳送執行緒能結束
+        try:
+            outbox.put_nowait(None)
+        except queue.Full:
+            pass  # 傳送執行緒會因 sendall 失敗而自行結束
+        sender.join(timeout=1)
         client_socket.close()
         print(f"Connection closed: {addr}")
 

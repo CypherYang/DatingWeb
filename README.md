@@ -8,15 +8,15 @@
 
 1. 安裝並打開 [Docker Desktop](https://www.docker.com/products/docker-desktop/)，等它顯示 running。
 
-2. 取得程式並建立資料庫連線設定。`auth/` 和 `server/` 各需要一個 `.env`，裡面放資料庫帳密；這個檔案被 `.gitignore` 排除，所以剛 clone 下來不會有，**少了它兩個服務會連不上 MySQL**：
+2. 取得程式，建立 `.env` 放資料庫密碼（已被 `.gitignore` 排除）：
 
    ```bash
    git clone https://github.com/CypherYang/DatingWeb.git
    cd DatingWeb
-   printf 'DATABASE_HOST=mysql\nDATABASE_USER=chatuser\nDATABASE_PASSWORD=chatpassword\nDATABASE_NAME=chatdb\n' | tee auth/.env server/.env
+   cp .env.example .env
    ```
 
-   值要跟 `docker-compose.yml` 裡 `mysql` 服務的設定一致。`DATABASE_HOST` 填 `mysql`（容器之間用服務名稱連線，不是 `localhost`）。
+   打開 `.env`，填入 `MYSQL_ROOT_PASSWORD` 和 `MYSQL_PASSWORD`。第一次啟動後資料庫會記住這組密碼，之後要改需先 `docker compose down -v`（會清掉帳號）。
 
 3. 啟動：
 
@@ -137,7 +137,7 @@ docker rmi -f $(docker images -aq)           # 刪除所有映像檔
 | 狀況 | 處理方式 |
 |------|------|
 | `Conflict. The container name "/mysql" is already in use` | 容器名稱是寫死的（`mysql`、`auth`、`server`、`web`），你有另一份這個專案的副本還在跑。到那個資料夾執行 `docker compose down`，或 `docker rm -f mysql auth server web` |
-| auth / server 一直重啟，log 出現 `Can't connect to MySQL server` | `auth/.env` 或 `server/.env` 不存在或內容不對，見「快速開始」第 2 步 |
+| auth / server 一直重啟，log 出現 `Can't connect to MySQL server` | `.env` 的密碼和資料庫第一次建立時用的不同，見「快速開始」第 2 步 |
 | 資料庫出現 `Unknown column 'password_hash'` | 資料庫是舊版 schema 留下來的。執行 `docker compose down -v` 清掉再重建（帳號要重新註冊） |
 | 網頁顯示「無法連上這個網站」 | 執行 `docker compose ps` 確認 `web` 有在跑；沒有的話執行 `docker compose up -d --build`。網址是 `http://`，埠是 8082 |
 | 其他裝置打不開網頁 | 不能用 `localhost`，要用 `http://<IP>:8082`；確認在同一個網路、防火牆沒擋 8082。學校 Wi-Fi 常會擋裝置互連，改用手機熱點 |
@@ -146,20 +146,18 @@ docker rmi -f $(docker images -aq)           # 刪除所有映像檔
 | `docker compose` 找不到指令或連不到 Docker | Docker Desktop 沒有打開，打開後等它顯示 running |
 | 登入時顯示「帳號或密碼錯誤」 | 帳號還沒註冊，或密碼打錯。第一次使用要按「註冊」 |
 | 改了程式但沒有效果 | 要加 `--build` 重新建置：`docker compose up -d --build` |
-| 其中一個埠被占用 | `lsof -i :8080 -i :8081 -i :8082 -i :3307` 查是誰占的，關掉它或改 `docker-compose.yml` 裡對外的埠 |
+| 其中一個埠被占用 | `lsof -i :8082` 查是誰占的，關掉它或改 `docker-compose.yml` 裡對外的埠 |
 
 ## 專案結構
 
 ```text
 DatingWeb/
-├── auth/                  驗證服務（port 8080）
+├── auth/                  驗證服務（只在容器網路內）
 │   ├── auth.py            註冊、登入、密碼雜湊
-│   ├── requirements.txt   pymysql、bcrypt
-│   └── .env               資料庫連線設定（自己建立，不進版控）
-├── server/                聊天服務（port 8081）
+│   └── requirements.txt   pymysql、bcrypt
+├── server/                聊天服務（只在容器網路內）
 │   ├── server.py          配對、房間、計時、訊息轉送
-│   ├── topics.py          題庫，啟動時同步到資料庫
-│   └── .env               資料庫連線設定（自己建立，不進版控）
+│   └── topics.py          題庫，啟動時同步到資料庫
 ├── web/                   網頁版（port 8082）
 │   ├── gateway.py         轉接服務：提供網頁，並把 WebSocket 轉成 TCP
 │   └── static/index.html  網頁介面
@@ -176,9 +174,9 @@ DatingWeb/
 web :8082  轉接服務 ──┐
                       │  TCP socket，一行一則 JSON
                       ├──→ auth   :8080   註冊、登入
-                      └──→ server :8081   配對、房間、計時、訊息轉送
+                      └──→ server :8080   配對、房間、計時、訊息轉送
                                 │
-                                └──→ MySQL :3307   帳號、題庫
+                                └──→ MySQL :3306   帳號、題庫
 ```
 
 ### 資料庫

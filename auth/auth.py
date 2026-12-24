@@ -35,7 +35,7 @@ def init_tables(conn):
                 """
                 CREATE TABLE IF NOT EXISTS users (
                     id INT PRIMARY KEY AUTO_INCREMENT,
-                    username VARCHAR(255),
+                    username VARCHAR(255) COLLATE utf8mb4_0900_bin NOT NULL UNIQUE,
                     password_hash VARCHAR(255)
                 );
                 """
@@ -43,6 +43,22 @@ def init_tables(conn):
             print(f"{GREEN}Users table created successfully!{RESET}")
         else:
             print(f"{GREEN}Users table already exists!{RESET}")
+            migrate_username(cur)
+
+
+#舊資料表沒有 UNIQUE：補上，並改成逐字比對（和聊天伺服器判斷「同一人」的方式一致）
+def migrate_username(cur):
+    cur.execute("SHOW INDEX FROM users WHERE Column_name = 'username' AND Non_unique = 0;")
+    if cur.fetchone() is not None:
+        return
+    cur.execute("SELECT 1 FROM users GROUP BY username COLLATE utf8mb4_0900_bin HAVING COUNT(*) > 1;")
+    if cur.fetchone() is not None:
+        raise SystemExit("users 資料表有重複帳號，請先手動刪除重複的資料再啟動")
+    cur.execute(
+        "ALTER TABLE users MODIFY username VARCHAR(255) COLLATE utf8mb4_0900_bin NOT NULL, "
+        "ADD UNIQUE KEY uq_username (username);"
+    )
+    print(f"{GREEN}Users table migrated: username is now unique.{RESET}")
 
 #密碼雜湊函式
 #bcrypt 是單向的：算得出雜湊值，但沒辦法從雜湊值反推回原始密碼。
@@ -77,11 +93,14 @@ def get_stored_hash(conn, username):
 
 #新使用者寫入資料庫，密碼一律先雜湊，明文不會離開這個函式
 def insert_user(conn, username, password):
-    with conn.cursor() as cur:
-        cur.execute(
-            "INSERT INTO users (username, password_hash) VALUES (%s, %s);",
-            (username, hash_password(password)),
-        )
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO users (username, password_hash) VALUES (%s, %s);",
+                (username, hash_password(password)),
+            )
+    except pymysql.err.IntegrityError:  #兩個人同時註冊同一個名字，後到的會走到這裡
+        return False
     return True
 
 #傳送資料給客戶端
@@ -121,7 +140,7 @@ def handle_client(client_socket, addr):
                         if insert_user(db_conn, username, password):
                             send_line(client_socket, f"使用者 {username} 註冊成功!")
                         else:
-                            print("Error inserting user into database")
+                            send_line(client_socket, "使用者已存在，請重新註冊")
 
                 elif msg_type == "login":
                     username = message.get("username", "")

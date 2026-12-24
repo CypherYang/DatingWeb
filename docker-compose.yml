@@ -4,12 +4,12 @@ services:
     container_name: mysql
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?請先建立 .env}
       MYSQL_DATABASE: chatdb
       MYSQL_USER: chatuser
-      MYSQL_PASSWORD: chatpassword
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?請先建立 .env}
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-prootpassword"]
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p\"$$MYSQL_ROOT_PASSWORD\""]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -17,8 +17,6 @@ services:
       - chatnet
     volumes:
       - mysql_data:/var/lib/mysql
-    ports:
-      - "3307:3306"
 
   auth:
     build: ./auth
@@ -27,8 +25,11 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
-    ports:
-      - "8080:8080"
+    environment:
+      DATABASE_HOST: mysql
+      DATABASE_USER: chatuser
+      DATABASE_PASSWORD: ${MYSQL_PASSWORD:?請先建立 .env}
+      DATABASE_NAME: chatdb
     networks:
       - chatnet
 
@@ -40,10 +41,12 @@ services:
       mysql:
         condition: service_healthy
     environment:
+      DATABASE_HOST: mysql
+      DATABASE_USER: chatuser
+      DATABASE_PASSWORD: ${MYSQL_PASSWORD:?請先建立 .env}
+      DATABASE_NAME: chatdb
       CHAT_SECONDS: "600"     # 每一輪聊幾秒（600 = 10 分鐘；測試時可改成 30）
       DECIDE_SECONDS: "60"    # 時間到後，選「繼續/離開」的秒數
-    ports:
-      - "8081:8080"
     networks:
       - chatnet
 
