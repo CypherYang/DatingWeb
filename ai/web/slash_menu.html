@@ -1,0 +1,314 @@
+<!-- 「/」選單：打 / 會跳出 [關鍵字] [語氣]，點了才會交給 AI。由 start_web.py 在啟動時加進網頁 -->
+<style>
+  footer { position: relative; }
+  footer input { min-width: 0; }
+  #slash-btn { padding: 10px 15px; color: var(--muted); }
+  #slash-chip { align-self: center; white-space: nowrap; color: var(--draft, var(--me)); font-size: 14px; cursor: pointer; }
+  /* 選單貼著輸入框上緣，和聊天室同寬 */
+  #slash-menu { position: absolute; left: 0; right: 0; bottom: 100%; z-index: 5; background: var(--bg); border-top: 1px solid var(--line); }
+  #slash-options button { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; width: 100%;
+                          padding: 11px 16px; border-radius: 0; background: transparent; text-align: left; }
+  #slash-options button.pick, #slash-options button:hover { background: var(--other); }
+  #slash-options small { font-size: 13px; color: var(--muted); white-space: normal; text-align: right; }
+  /* 另一欄已經填好的內容：靠左顯示，右邊寫「修改」 */
+  #slash-options span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #slash-note { margin: 0; padding: 8px 16px; font-size: 13px; color: var(--muted); }
+  #slash-options:not(:empty) + #slash-note { border-top: 1px solid var(--line); }
+  #slash-note.warn { color: var(--warn, var(--topic)); }
+  #slash-note:empty { display: none; }
+  /* 自己打的 / 指令只有自己看得到，用小字顯示，不要像已經送出的訊息 */
+  .msg.me.slash-request .bubble { padding: 0 4px; background: transparent; color: var(--muted); font-size: 14px; }
+  .msg.me.slash-request .bubble::before { display: none; }
+  /* 草稿裡的空格：[地點]，點一下直接填 */
+  .blank { box-sizing: content-box; max-width: 100%; margin: 1px 3px; padding: 0 5px; border: 0; border-bottom: 1.5px solid;
+           border-radius: 4px 4px 0 0; background: var(--other); color: inherit; font: inherit; text-align: center; }
+  .blank::placeholder { color: var(--muted); opacity: 1; }
+  .draft-send, .draft-edit { flex-shrink: 0; padding: 8px 12px; font-size: 14px; }
+  .draft-send { background: var(--accent); color: #fff; }
+  .msg.draft .bubble[contenteditable] { min-width: 60px; border-style: solid; outline: none; }
+</style>
+<script>
+(() => {
+  const input = document.getElementById("input");
+  const footer = input.parentElement;
+  const chat = document.getElementById("chat");
+  const messages = document.getElementById("messages");
+  const make = (tag, props) => Object.assign(document.createElement(tag), props);
+
+  // ---------- 畫面元件 ----------
+  const slashButton = make("button", { id: "slash-btn", textContent: "/", title: "幫你整理成一句話" });
+  const chip = make("span", { id: "slash-chip", title: "點一下取消" });
+  const menu = make("div", { id: "slash-menu" });
+  const options = make("div", { id: "slash-options" });
+  const note = make("p", { id: "slash-note" });
+  menu.append(options, note);
+  footer.prepend(slashButton, chip);
+  footer.append(menu);
+
+  // 大廳的說明：對方的訊息也可能被傳出去，配對之前就要讓每個人知道
+  document.getElementById("find-btn").before(make("p", {
+    id: "slash-privacy", className: "hint", textContent: "使用 / 時，最近幾則對話會傳到外部服務整理。",
+  }));
+
+  // ---------- 狀態 ----------
+  // 關鍵字和語氣共用同一個輸入框：正在打的那一欄在輸入框裡，另一欄先存在 saved
+  const FIELDS = {
+    words: { title: "關鍵字", hint: "例如：週末 爬山 累 但開心" },
+    tone: { title: "語氣", hint: "例如：輕鬆一點、反問他" },
+  };
+  let field = "";        // 正在打哪一欄："words"、"tone"，空字串代表普通聊天
+  let saved = { words: "", tone: "" };
+  let prefix = "";       // 在句尾打 / 時，前面已經打好的字，送出時不會更動
+  let opened = false;    // 用 / 按鈕打開選單
+  let closed = false;    // 用 Esc 關掉選單
+  let warning = "";      // 沒點選就送出、或內容太長時的提醒
+  let pick = 0;          // 目前選到第幾個。-1 代表沒有選：正在填的時候，按 Enter 是送出
+
+  const other = () => (field === "words" ? "tone" : "words");
+  const startsWithSlash = () => /^[\/／]/.test(input.value);
+  // 句尾的 / 前面如果是英文、數字或符號（1/、https:/），就不算
+  const endsWithSlash = () => /[^\x21-\x7e][\/／]$/.test(input.value);
+
+  function rows() {  // 選單現在要列出哪幾欄
+    if (closed) return [];
+    if (!field) return opened || startsWithSlash() || endsWithSlash() ? ["words", "tone"] : [];
+    const empty = field === "words" && !input.value.trim() && !saved.tone && !prefix;
+    return empty ? [] : [other()];
+  }
+
+  function choose(name) {
+    if (field) {
+      saved[field] = input.value;  // 換欄之前，先把這一欄收好
+      input.value = saved[name];
+    } else {
+      // 前面已經有字：接著寫；只有 / 開頭：整句都是關鍵字
+      const text = input.value;
+      const continuing = !startsWithSlash() && text.trim() !== "";
+      prefix = continuing ? text.replace(/[\/／]$/, "").trim() : "";
+      saved = { words: continuing ? "" : text.replace(/^[\/／]\s*/, ""), tone: "" };
+      input.value = saved[name];
+    }
+    field = name;
+    opened = closed = false;
+    warning = "";
+    pick = -1;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    render();
+  }
+
+  function render() {
+    const names = rows();
+    pick = Math.min(pick, Math.max(names.length - 1, 0));
+    options.replaceChildren(...names.map((name, i) => {
+      const button = make("button", { textContent: FIELDS[name].title, className: i === pick ? "pick" : "" });
+      const value = field ? saved[name].trim() : "";
+      if (value) button.append(make("span", { textContent: value }), make("small", { textContent: "修改" }));
+      else button.append(make("small", { textContent: describe(name) }));
+      button.onclick = () => choose(name);
+      return button;
+    }));
+    note.className = warning ? "warn" : "";
+    note.textContent = warning || (prefix ? `接在「${prefix.length > 24 ? "…" + prefix.slice(-24) : prefix}」後面，這段不會更動` : "");
+    menu.classList.toggle("hidden", closed || !(names.length || note.textContent));
+    chip.textContent = field ? FIELDS[field].title + " ×" : "";
+    chip.classList.toggle("hidden", !field);
+    slashButton.classList.toggle("hidden", !!field);
+    input.placeholder = field ? FIELDS[field].hint : "輸入訊息，按 Enter 送出";
+  }
+
+  function describe(name) {
+    if (name === "tone") return FIELDS.tone.hint;
+    const continuing = field ? prefix : !startsWithSlash() && input.value.trim();
+    return continuing ? "接著往下寫" : "打幾個詞，幫你寫成一句話";
+  }
+
+  function reset() {
+    field = prefix = warning = "";
+    saved = { words: "", tone: "" };
+    opened = closed = false;
+    pick = 0;
+    render();
+  }
+
+  function cancel() {  // 不用了：把已經打的字還給使用者
+    saved[field] = input.value;
+    input.value = (prefix + saved.words).trim();
+    reset();
+    input.focus();
+  }
+
+  menu.onmousedown = (e) => e.preventDefault();  // 點選單時，輸入框不要失去焦點
+  slashButton.onclick = () => { opened = true; closed = false; warning = ""; input.focus(); render(); };
+  chip.onclick = cancel;
+
+  function clearDraft(keep) {  // 草稿送出或重寫後收掉。自己打的 / 內容會留在聊天紀錄裡
+    for (const node of messages.querySelectorAll(".msg.draft, .slash-wait, .slash-ok")) if (node !== keep) node.remove();
+  }
+
+  // ---------- 送出前檢查。回傳 false 代表先不要送 ----------
+  function beforeSend() {
+    if (field) {
+      saved[field] = input.value;
+      const words = saved.words.trim();
+      const tone = saved.tone.trim();
+      if (!words && !tone && !prefix) return false;
+      // ␟ 隔開前文，␞ 隔開語氣，這樣關鍵字裡有括號也不會搞混
+      const text = "@ai " + (prefix && prefix + " ␟ ") + words + " ␞ " + tone;
+      if (text.length > 500) { warning = "內容太長了，請縮短一點。"; render(); return false; }
+      clearDraft();
+      input.value = text;
+      reset();
+    } else if (startsWithSlash() && !warning && !closed) {
+      warning = "還沒有點選項目。再按一次「送出」，就會原樣傳給對方。";
+      closed = false;
+      render();
+      return false;
+    } else {
+      setTimeout(reset);  // 等原本的程式送出、清空輸入框
+    }
+    return true;
+  }
+
+  // 用 capture 搶在原本的程式之前執行
+  footer.addEventListener("keydown", (e) => {
+    if (e.target !== input || e.isComposing || e.keyCode === 229) return;  // 輸入法選字時不處理
+    const names = rows();
+    if (e.key === "Enter") {
+      const chosen = names[pick];  // 選單開著時，Enter 是選擇目前這一項，不是送出
+      if (chosen || !beforeSend()) { e.preventDefault(); e.stopImmediatePropagation(); }
+      if (chosen) choose(chosen);
+    } else if (e.key === "Tab" && (field || names.length)) {
+      e.preventDefault();
+      if (names.length) choose(names[Math.max(pick, 0)]);
+    } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && names.length) {
+      e.preventDefault();
+      const last = names.length - 1;
+      if (e.key === "ArrowDown") pick = pick < last ? pick + 1 : 0;
+      else pick = pick > 0 ? pick - 1 : last;
+      render();
+    } else if (e.key === "Escape" && field) {
+      cancel();
+    } else if (e.key === "Escape" && names.length) {
+      closed = true;
+      opened = false;
+      render();
+    } else if (e.key === "Backspace" && field && !input.value) {
+      e.preventDefault();
+      if (field === "tone") choose("words"); else if (!saved.tone.trim()) cancel();
+    }
+  }, true);
+  footer.addEventListener("click", (e) => {
+    if (e.target.id === "send-btn" && !beforeSend()) { e.stopImmediatePropagation(); input.focus(); }
+  }, true);
+  input.addEventListener("input", () => {
+    opened = false;  // 繼續打字，就當作不理會選單
+    warning = "";
+    if (field) pick = -1; else closed = false;
+    render();
+  });
+
+  // ---------- 草稿：送出、修改，資料不夠時還有空格要填，例如「上次去⟦地點⟧⟦做什麼⟧，超開心！」 ----------
+  function setUpDraft(node) {
+    const bubble = node.querySelector(".bubble");
+    const original = bubble.textContent;
+    const parts = original.split(/⟦(.+?)⟧/);  // 單數項是空格的名稱
+    const labels = parts.filter((part, i) => i % 2).map((part) => `[${part}]`);
+    const sendButton = make("button", { className: "draft-send", textContent: "送出", onclick: submit });
+    const editButton = make("button", { className: "draft-edit", textContent: "修改", onclick: edit });
+    node.querySelector(".row").append(sendButton, editButton);
+
+    const name = node.querySelector(".name");
+    const nameText = name.textContent;
+    if (labels.length) {
+      name.textContent = "草稿 （點 [ ] 填好再送出，只有你看得到）";
+      bubble.replaceChildren(...parts.map((part, i) => (i % 2 ? makeBlank(part) : part)));
+      if (!input.value) focusMissing(labels[0]);  // 正在打別的字時，不要搶走游標
+    }
+
+    function makeBlank(label) {
+      const blank = make("input", { className: "blank", placeholder: `[${label}]`, maxLength: 30, autocomplete: "off" });
+      blank.setAttribute("aria-label", label);
+      const fit = () => { blank.style.width = (blank.value.length || label.length + 1) + "em"; };
+      blank.oninput = fit;
+      fit();
+      return blank;
+    }
+
+    function read() {  // 草稿現在的內容，還沒填的空格是 [地點]
+      const texts = [...bubble.childNodes].map((n) => (n.value === undefined ? n.textContent : n.value.trim() || n.placeholder));
+      return texts.join("").replace(/\s+/g, " ").trim();
+    }
+
+    function focusMissing(label) {  // 把游標移到還沒填的空格
+      const blank = [...bubble.querySelectorAll(".blank")].find((b) => !b.value.trim());
+      if (blank) { blank.focus(); return; }
+      bubble.focus();
+      const start = bubble.textContent.indexOf(label);
+      if (start >= 0 && bubble.firstChild) getSelection().setBaseAndExtent(bubble.firstChild, start, bubble.firstChild, start + label.length);
+    }
+
+    function edit() {  // 整句變成可以直接打字
+      bubble.textContent = read();
+      try { bubble.contentEditable = "plaintext-only"; } catch { bubble.contentEditable = "true"; }
+      bubble.setAttribute("aria-label", "修改草稿");
+      name.textContent = nameText;
+      editButton.remove();
+      bubble.focus();
+      getSelection().selectAllChildren(bubble);
+      getSelection().collapseToEnd();
+    }
+
+    function submit() {
+      const text = read();
+      const missing = labels.find((label) => text.includes(label));
+      if (missing) { focusMissing(missing); return; }
+      if (!text) { bubble.focus(); return; }
+      const command = text === original ? "@ok" : "@ok ␟ " + text;
+      warning = command.length > 500 ? "內容太長了，請縮短一點。" : "";
+      render();
+      if (!warning && send({ type: "message", text: command })) clearDraft();
+    }
+
+    bubble.addEventListener("input", () => node.scrollIntoView({ block: "nearest" }));  // 變高時不要被輸入框蓋住
+    bubble.onkeydown = (e) => {
+      if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(); }
+    };
+  }
+
+  // ---------- 訊息：草稿加上按鈕，自己的 @ai 顯示成 / ----------
+  new MutationObserver((changes) => {
+    for (const node of changes.flatMap((c) => [...c.addedNodes])) {
+      if (node.classList && node.classList.contains("system")) {
+        for (const old of messages.querySelectorAll(".slash-wait")) old.remove();  // 有結果了，「正在整理」就收掉
+        if (node.textContent.startsWith("正在整理")) node.classList.add("slash-wait");
+      }
+      if (node.classList && node.classList.contains("topic")) clearDraft();  // 換題目了，舊的草稿用不到了
+      const bubble = node.querySelector && node.querySelector(".bubble");
+      if (!bubble) continue;
+      const name = node.querySelector(".name");
+      if (name && name.textContent.startsWith("草稿 ")) {
+        clearDraft(node);
+        setUpDraft(node);
+        messages.scrollTop = messages.scrollHeight;
+      } else if (node.classList.contains("me") && bubble.textContent.startsWith("@ai ")) {
+        // 送出後才用 ( ) 顯示語氣，例如「/ 花蓮 爬山 (反問他)」
+        const [rest, tone = ""] = bubble.textContent.slice(4).split("␞");
+        const [before, words] = rest.includes("␟") ? rest.split("␟") : ["", rest];
+        bubble.textContent = [before.trim(), "/", words.trim(), tone.trim() && `(${tone.trim()})`].filter(Boolean).join(" ");
+        node.classList.add("slash-request");
+      } else if (node.classList.contains("me") && bubble.textContent === "@ok") {
+        node.classList.add("slash-ok");
+        clearDraft(messages.querySelector(".blank") && messages.querySelector(".msg.draft"));  // 空格還沒填完，草稿先留著
+      }
+    }
+  }).observe(messages, { childList: true });
+
+  // 離開聊天室時恢復原狀
+  new MutationObserver(() => {
+    if (chat.classList.contains("hidden")) { input.value = ""; reset(); }
+  }).observe(chat, { attributes: true, attributeFilter: ["class"] });
+
+  render();
+})();
+</script>

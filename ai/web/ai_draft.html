@@ -1,0 +1,20 @@
+<!-- 草稿的樣子：綠色虛線框 = 還沒送出，送出後就是一般的綠色訊息。由 start_web.py 在啟動時加進網頁 -->
+<style>
+  .msg.draft { align-self: flex-end; align-items: flex-end; }
+  .msg.draft .name { margin: 0 4px 4px 0; }
+  .msg.draft .row { flex-direction: row-reverse; }
+  .msg.draft .bubble { background: transparent; color: var(--draft, var(--me)); border: 1.5px dashed; border-radius: 16px; }
+  .msg.draft .bubble::before { display: none; }
+  .msg.draft .time { display: none; }
+</style>
+<script>
+  // 每多一則訊息就檢查一次，名字是「草稿 」開頭的就套上草稿的樣子（帳號不能有空白，不會認錯）
+  new MutationObserver((changes) => {
+    for (const change of changes) {
+      for (const node of change.addedNodes) {
+        const name = node.querySelector && node.querySelector(".name");
+        if (name && name.textContent.startsWith("草稿 ")) node.classList.add("draft");
+      }
+    }
+  }).observe(document.getElementById("messages"), { childList: true });
+</script>
