@@ -264,3 +264,7 @@ web :8082  轉接服務 ──┐
 - **聊天內容不寫進資料庫**，server 的 log 只記訊息長度。
 - **使用者名稱由 gateway 在登入成功後自己填入**，不信任瀏覽器送來的值，所以無法冒充其他使用者。
 
+## 查看帳號密碼
+cd ~/Desktop/DatingWeb && docker compose exec mysql sh -c 'mysql -uchatuser -p"$MYSQL_PASSWORD" --default-character-set=utf8mb4 chatdb -t -e "SELECT id, username, password_hash FROM users;"'
+
+
