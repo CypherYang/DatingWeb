@@ -17,8 +17,8 @@
 # 只用 Python 標準函式庫。WebSocket 的握手（handshake）和資料框（frame）
 # 是照 RFC 6455 自己實作的，方便對照課程裡學到的 socket 概念。
 #
-# 和其他 client 一樣，每個瀏覽器分頁對應「一條到聊天伺服器的 TCP 連線」。
-# 差別是使用者名稱由 gateway 在登入成功後自己填，瀏覽器沒辦法冒充別人。
+# 每個瀏覽器分頁對應「一條到聊天伺服器的 TCP 連線」。
+# 使用者名稱由 gateway 在登入成功後自己填，瀏覽器沒辦法冒充別人。
 
 import asyncio
 import base64
@@ -153,7 +153,7 @@ def encode_line(obj):
 
 
 async def authenticate(action, username, password):
-    """向 auth server 註冊或登入，和 Tkinter 版的做法相同。
+    """向 auth server 註冊或登入。
 
     回傳 (是否成功, 要顯示給使用者的訊息)。
     """
@@ -188,7 +188,7 @@ async def authenticate(action, username, password):
 
 
 def check_username(name):
-    """網頁版對帳號的限制。帳號和舊版 client 共用，所以維持不含空白與冒號。"""
+    """網頁版對帳號的限制。不能含空白與冒號。"""
     if not name:
         return "帳號不能是空的"
     if len(name) > MAX_USERNAME_CHARS:
@@ -219,8 +219,7 @@ class Session:
             return
 
         if msg_type == "message":
-            # 原本的協定是一行一則訊息，所以內容不能有換行
-            text = str(data.get("text", "")).replace("\r", " ").replace("\n", " ").strip()
+            text = str(data.get("text", "")).strip()  # 內容裡的換行由聊天伺服器換成空白
             if not text:
                 return
             if len(text) > MAX_MESSAGE_CHARS:
@@ -229,26 +228,27 @@ class Session:
                 )
                 return
             await self.send_to_chat("message", text=text)
-        elif msg_type == "find":
-            await self.send_to_chat("find")
+        elif msg_type in ("find", "leave"):
+            await self.send_to_chat(msg_type)
         elif msg_type == "decision" and data.get("choice") in ("continue", "leave"):
             await self.send_to_chat("decision", choice=data["choice"])
         elif msg_type == "topic_vote" and data.get("choice") in ("new", "keep"):
             await self.send_to_chat("topic_vote", choice=data["choice"])
-        elif msg_type == "leave":
-            await self.send_to_chat("leave")
+
+    async def login_failed(self, message):
+        await self.ws.send_json({"type": "auth_result", "ok": False, "message": message})
 
     async def login(self, action, data):
         username = str(data.get("username", "")).strip()
         password = str(data.get("password", ""))
         problem = check_username(username) or (None if password else "密碼不能是空的")
         if problem:
-            await self.ws.send_json({"type": "auth_result", "ok": False, "message": problem})
+            await self.login_failed(problem)
             return
 
         ok, message = await authenticate(action, username, password)
         if not ok:
-            await self.ws.send_json({"type": "auth_result", "ok": False, "message": message})
+            await self.login_failed(message)
             return
 
         try:
@@ -256,9 +256,7 @@ class Session:
                 asyncio.open_connection(CHAT_HOST, CHAT_PORT, limit=1024 * 1024), TIMEOUT
             )
         except (OSError, asyncio.TimeoutError):
-            await self.ws.send_json(
-                {"type": "auth_result", "ok": False, "message": "登入成功，但無法連線到聊天伺服器"}
-            )
+            await self.login_failed("登入成功，但無法連線到聊天伺服器")
             return
 
         self.username = username
@@ -268,14 +266,12 @@ class Session:
 
     async def send_to_chat(self, msg_type, **fields):
         """補上 username，送給聊天伺服器。username 由 gateway 決定，不信任瀏覽器。"""
-        if self.chat_writer is None or self.chat_writer.is_closing():
+        if self.chat_writer.is_closing():
             await self.ws.send_json(
                 {"type": "error", "message": "與聊天伺服器的連線中斷，請重新整理頁面"}
             )
             return
-        message = {"type": msg_type, "username": self.username}
-        message.update(fields)
-        self.chat_writer.write(encode_line(message))
+        self.chat_writer.write(encode_line({"type": msg_type, "username": self.username, **fields}))
         await self.chat_writer.drain()
 
     async def pump(self):
@@ -297,7 +293,7 @@ class Session:
         await self.ws.close()
 
     async def close(self):
-        if self.pump_task is not None and self.pump_task is not asyncio.current_task():
+        if self.pump_task is not None:
             self.pump_task.cancel()
         if self.chat_writer is not None:
             self.chat_writer.close()  # 聊天伺服器會把這個人從聊天室移除

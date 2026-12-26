@@ -174,7 +174,6 @@
   let ws = null;
   let me = null;        // 登入後的帳號
   let ended = false;    // 連線已結束，避免重複顯示提示
-  let round = 0;
   let chatEnd = 0;      // 這一輪結束的時間點（performance.now 的毫秒數）
   let panelEnd = 0;     // 選擇視窗倒數結束的時間點
 
@@ -298,7 +297,7 @@
       }
 
       case "message":
-        addBubble(d.from, d.text, now());
+        addBubble(d.from, d.text);
         break;
 
       case "time_up":  // 時間到，各自選繼續或離開
@@ -347,13 +346,10 @@
   }
 
   function beginRound(d) {
-    round = d.round;
-    $("round").textContent = `第 ${round} 輪`;
+    $("round").textContent = `第 ${d.round} 輪`;
     setTopicBar(d.topic);
     chatEnd = performance.now() + d.remaining * 1000;
     hidePanel();
-    $("input").disabled = false;
-    $("send-btn").disabled = false;
     $("input").focus();
   }
 
@@ -420,13 +416,12 @@
     if (nearBottom || force) box.scrollTop = box.scrollHeight;
   }
 
-  function addBubble(name, content, time) {
+  function addBubble(name, content) {
     const mine = name === me;
     const wrap = el("div", "msg " + (mine ? "me" : "other"));
     if (!mine) wrap.append(el("div", "name", name));
     const row = el("div", "row");
-    row.append(el("div", "bubble", content));
-    if (time) row.append(el("span", "time", time));
+    row.append(el("div", "bubble", content), el("span", "time", now()));
     wrap.append(row);
     append(wrap, mine);
   }
@@ -461,10 +456,10 @@
   function sendMessage() {
     const input = $("input");
     const text = input.value.trim();
-    if (!text || input.disabled) return;
+    if (!text) return;
     if (send({ type: "message", text })) {
       // 伺服器只會把訊息轉給對方，所以自己先顯示
-      addBubble(me, text, now());
+      addBubble(me, text);
       input.value = "";
     }
   }
