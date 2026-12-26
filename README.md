@@ -156,17 +156,10 @@ hostname -I                   # Linux，看第一個位址
 
 會得到類似 `192.168.1.10` 的數字，其他裝置就打開 http://192.168.1.10:8082 。
 
-## 停止與清除
-
-```bash
-docker compose down              # 停止，資料保留
-docker compose down -v           # 停止並清空資料庫（帳號都會不見）
-docker compose down -v --rmi all # 再加上刪除這個專案建置的映像檔
-```
 
 ### 清空整台電腦的 Docker
 
-> **警告**：下面三行會刪除**整台電腦上所有**的 Docker 容器、資料和映像檔，包括其他專案的資料庫。只清這個專案的話，用上面的 `docker compose down -v --rmi all` 就夠了。
+> **警告**：下面三行會刪除**整台電腦上所有**的 Docker 容器、資料和映像檔，包括其他專案的資料庫。
 
 ```bash
 docker rm -f $(docker ps -aq)                # 刪除所有容器
