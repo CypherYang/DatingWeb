@@ -1,5 +1,5 @@
-# web 容器啟動時執行：先把這個資料夾裡的 ai_draft.html（草稿樣式）、
-# slash_menu.html（/ 選單）和 theme.html（配色）加進網頁，再啟動原本的 gateway.py。
+# web 容器啟動時執行：先把這個資料夾裡的 ai_draft.html（草稿樣式）
+# 和 slash_menu.html（/ 選單）加進網頁，再啟動原本的 gateway.py。
 # 改到的只有容器裡的那一份，專案資料夾裡的 web/static/index.html 不會變。
 
 import os
