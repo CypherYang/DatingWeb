@@ -101,6 +101,39 @@
     #messages { padding: 14px 14px; }
     .msg { max-width: 82%; }
   }
+
+  /* 大廳右上角的明亮／夜間切換按鈕 */
+  #lobby { position: relative; }
+  #night-btn { position: absolute; top: 16px; right: 16px; width: 44px; height: 44px; padding: 0; font-size: 22px; line-height: 1; }
+</style>
+<!-- 明亮的配色（預設）。切換成夜間時會停用這一段，恢復成上面的深色 -->
+<style id="light-theme">
+  :root {
+    color-scheme: light;
+    --bg: #FFFFFF;
+    --panel: #F4F8F7;
+    --text: #1B2B28;
+    --muted: #586965;
+    --accent: #17785F;
+    --me: #C9EED8;
+    --me-fg: #12382A;
+    --other: #E5ECEA;
+    --topic: #E1EFFB;
+    --topic-fg: #17364F;
+    --error: #C23B3B;
+    --line: #DCE5E2;
+  }
+  input { background: var(--bg); }
+  header, #topicbar, footer { padding-left: 20px; padding-right: 20px; }
+  #topicbar small, .topic small { letter-spacing: normal; }
+  #topicbar div { font-weight: 600; }
+  #messages { gap: 14px; padding: 20px; }
+  /* 題目已經固定在上方，聊天裡就不再重複一次 */
+  #messages .topic { display: none; }
+  #lobby-notice { color: var(--muted); }
+  #overlay { background: rgba(27, 43, 40, .35); }
+  .panel { background: var(--bg); }
+  button:hover:not(:disabled) { filter: brightness(.96); }
 </style>
 </head>
 <body>
@@ -133,6 +166,7 @@
     <button id="find-btn" class="primary">開始配對</button>
     <p class="hint" id="who"></p>
   </div>
+  <button id="night-btn"></button>
 </section>
 
 <section id="waiting" class="screen-center hidden">
@@ -477,6 +511,22 @@
   $("leave-btn").onclick = () => {
     if (confirm("確定要離開這個房間嗎？")) send({ type: "leave" });
   };
+
+  // ---------- 明亮／夜間 ----------
+
+  function setNight(night) {
+    $("light-theme").disabled = night;
+    // \uFE0E 讓手機也用單色符號顯示，不要變成彩色 emoji
+    $("night-btn").textContent = night ? "☀\uFE0E" : "☽\uFE0E";
+    $("night-btn").title = night ? "切換成明亮" : "切換成夜間";
+    $("night-btn").setAttribute("aria-label", $("night-btn").title);
+    try { localStorage.setItem("night", night ? "1" : ""); } catch {}  // 記住選擇，下次打開也一樣
+  }
+
+  $("night-btn").onclick = () => setNight(!$("light-theme").disabled);
+  let savedNight = "";
+  try { savedNight = localStorage.getItem("night"); } catch {}
+  setNight(savedNight === "1");
 
   $("username").focus();
   setLoginBusy(true);
