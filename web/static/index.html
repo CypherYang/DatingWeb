@@ -102,9 +102,10 @@
     .msg { max-width: 82%; }
   }
 
-  /* 大廳右上角的明亮／夜間切換按鈕 */
-  #lobby { position: relative; }
-  #night-btn { position: absolute; top: 16px; right: 16px; width: 44px; height: 44px; padding: 0; font-size: 22px; line-height: 1; }
+  /* 明亮／夜間切換按鈕：聊天室放在「離開」左邊，其他畫面放在右上角 */
+  .screen-center { position: relative; }
+  .night-btn { flex: none; width: 44px; height: 44px; padding: 0; font-size: 22px; line-height: 1; }
+  .screen-center .night-btn { position: absolute; top: 16px; right: 16px; }
 </style>
 <!-- 明亮的配色（預設）。切換成夜間時會停用這一段，恢復成上面的深色 -->
 <style id="light-theme">
@@ -150,6 +151,7 @@
     </div>
     <p id="login-status">連線中…</p>
   </div>
+  <button class="night-btn"></button>
 </section>
 
 <section id="lobby" class="screen-center hidden">
@@ -166,7 +168,7 @@
     <button id="find-btn" class="primary">開始配對</button>
     <p class="hint" id="who"></p>
   </div>
-  <button id="night-btn"></button>
+  <button class="night-btn"></button>
 </section>
 
 <section id="waiting" class="screen-center hidden">
@@ -176,12 +178,14 @@
     <p class="hint">有另一個人上線時，就會馬上把你們配在一起。</p>
     <button id="cancel-btn">取消</button>
   </div>
+  <button class="night-btn"></button>
 </section>
 
 <section id="chat" class="hidden">
   <header>
     <div class="title"><b id="partner"></b><span id="round"></span></div>
     <div id="timer" class="timer">10:00</div>
+    <button class="night-btn"></button>
     <button id="leave-btn">離開</button>
   </header>
   <div id="topicbar"><small id="topic-cat"></small><div id="topic-text"></div></div>
@@ -514,16 +518,20 @@
 
   // ---------- 明亮／夜間 ----------
 
+  const nightButtons = document.querySelectorAll(".night-btn");  // 每個畫面各有一個，一起更新
+
   function setNight(night) {
     $("light-theme").disabled = night;
     // \uFE0E 讓手機也用單色符號顯示，不要變成彩色 emoji
-    $("night-btn").textContent = night ? "☀\uFE0E" : "☽\uFE0E";
-    $("night-btn").title = night ? "切換成明亮" : "切換成夜間";
-    $("night-btn").setAttribute("aria-label", $("night-btn").title);
+    for (const button of nightButtons) {
+      button.textContent = night ? "☀\uFE0E" : "☽\uFE0E";
+      button.title = night ? "切換成明亮" : "切換成夜間";
+      button.setAttribute("aria-label", button.title);
+    }
     try { localStorage.setItem("night", night ? "1" : ""); } catch {}  // 記住選擇，下次打開也一樣
   }
 
-  $("night-btn").onclick = () => setNight(!$("light-theme").disabled);
+  for (const button of nightButtons) button.onclick = () => setNight(!$("light-theme").disabled);
   let savedNight = "";
   try { savedNight = localStorage.getItem("night"); } catch {}
   setNight(savedNight === "1");
