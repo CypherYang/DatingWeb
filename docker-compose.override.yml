@@ -1,0 +1,36 @@
+# docker compose 會自動把這個檔案和 docker-compose.yml 合併，不需要修改原本的檔案。
+# 不想用 AI 協助回覆時，把這個檔案改名或刪掉，再執行 docker compose up -d --build --remove-orphans
+
+# 每一輪聊幾秒：180 = 3 分鐘（原本是 600 = 10 分鐘）。
+# 只要改這裡，伺服器的倒數和大廳的說明文字會一起變，改完執行 docker compose up -d
+x-chat-seconds: &chat-seconds "600"
+
+services:
+  server:
+    environment:
+      CHAT_SECONDS: *chat-seconds
+
+  ai:
+    build: ./ai
+    container_name: ai
+    restart: unless-stopped
+    depends_on:
+      - server
+    env_file:
+      - path: ./ai/.env
+        required: false   # 沒有金鑰也能啟動，只是 @ai 會提示暫時無法使用
+    environment:
+      CHAT_HOST: server
+      CHAT_PORT: "8080"
+    networks:
+      - chatnet
+
+  web:
+    depends_on:
+      - ai
+    environment:
+      CHAT_SECONDS: *chat-seconds   # 讓大廳顯示正確的時間
+      CHAT_HOST: ai       # web 改連到 ai，再由 ai 轉給 server
+    volumes:
+      - ./ai/web:/addon:ro
+    command: ["python", "/addon/start_web.py"]   # 先加上 / 選單和草稿顏色，再啟動原本的 gateway.py

@@ -1,0 +1,26 @@
+# 只在測試時使用：把時間調短，並在同一個 Docker 網路裡執行測試。
+# 使用獨立的專案名稱（dwtest），不會動到平常使用的帳號資料。
+services:
+  server:
+    environment:
+      CHAT_SECONDS: "3"
+      DECIDE_SECONDS: "3"
+
+  tests:
+    image: python:3.11-slim
+    depends_on:
+      - web
+    working_dir: /tests
+    volumes:
+      - ./tests:/tests
+    environment:
+      PYTHONUNBUFFERED: "1"
+      WS_URL: ws://web:8082/ws
+      AUTH_HOST: auth
+      DB_HOST: mysql
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      CHAT_SECONDS: "3"
+      DECIDE_SECONDS: "3"
+    command: sh -c "pip install -q --root-user-action=ignore websockets pymysql cryptography && python e2e_test.py"
+    networks:
+      - chatnet
