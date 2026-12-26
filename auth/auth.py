@@ -11,7 +11,6 @@ load_dotenv()#讀取同目錄下的 .env
 
 PORT = 8080
 GREEN = "\033[32m"
-RED = "\033[31m"
 RESET = "\033[0m"
 
 #資料庫連線函式
@@ -27,27 +26,24 @@ def get_db_connection():
 
 #建表函式 init_tables
 def init_tables(conn):
-    #cur.execute()SQL指令送到db執行 執行結果要由cur.fetchone 來拿
     with conn.cursor() as cur:#conn.cursor()：從資料庫連線（connection）建立一個游標物件，用來執行 SQL 指令
-        cur.execute("SHOW TABLES LIKE 'users';")#LIKE 'users'：篩選出名稱符合 'users' 的資料表
-        if cur.fetchone() is None:#若不存在就建立 users 表
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS users (
-                    id INT PRIMARY KEY AUTO_INCREMENT,
-                    username VARCHAR(255) COLLATE utf8mb4_0900_bin NOT NULL UNIQUE,
-                    password_hash VARCHAR(255)
-                );
-                """
-            )
-            print(f"{GREEN}Users table created successfully!{RESET}")
-        else:
-            print(f"{GREEN}Users table already exists!{RESET}")
-            migrate_username(cur)
+        #若不存在就建立 users 表
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INT PRIMARY KEY AUTO_INCREMENT,
+                username VARCHAR(255) COLLATE utf8mb4_0900_bin NOT NULL UNIQUE,
+                password_hash VARCHAR(255)
+            );
+            """
+        )
+        migrate_username(cur)
+    print(f"{GREEN}Users table is ready!{RESET}")
 
 
 #舊資料表沒有 UNIQUE：補上，並改成逐字比對（和聊天伺服器判斷「同一人」的方式一致）
 def migrate_username(cur):
+    #SQL 指令用 cur.execute() 送到 db 執行，執行結果要由 cur.fetchone() 來拿
     cur.execute("SHOW INDEX FROM users WHERE Column_name = 'username' AND Non_unique = 0;")
     if cur.fetchone() is not None:
         return
@@ -129,35 +125,22 @@ def handle_client(client_socket, addr):
                     print(f"Invalid JSON received: {line}")
                     continue
 
-                msg_type = message.get("type")#訊息的 "type" 欄位，用來決定要做什麼動作（register / login / message）
+                msg_type = message.get("type")#訊息的 "type" 欄位，用來決定要做什麼動作（register / login）
+                username = message.get("username", "")
+                password = message.get("password", "")
 
                 if msg_type == "register":
-                    username = message.get("username", "")
-                    password = message.get("password", "")
-                    if username_exists(db_conn, username):
-                        send_line(client_socket, "使用者已存在，請重新註冊")
+                    if not username_exists(db_conn, username) and insert_user(db_conn, username, password):
+                        send_line(client_socket, f"使用者 {username} 註冊成功!")
                     else:
-                        if insert_user(db_conn, username, password):
-                            send_line(client_socket, f"使用者 {username} 註冊成功!")
-                        else:
-                            send_line(client_socket, "使用者已存在，請重新註冊")
+                        send_line(client_socket, "使用者已存在，請重新註冊")
 
                 elif msg_type == "login":
-                    username = message.get("username", "")
-                    password = message.get("password", "")
                     stored_hash = get_stored_hash(db_conn, username)
-                    if not stored_hash:
-                        # 帳號不存在時也要回覆，否則客戶端會一直等不到回應而卡住
-                        print("Error retrieving stored password hash")
-                        send_line(client_socket, "帳號或密碼錯誤!")
-                        continue
-                    if verify_password(password, stored_hash):
+                    if stored_hash and verify_password(password, stored_hash):
                         send_line(client_socket, "登入成功")
-                    else:
+                    else:  #帳號不存在時也要回覆，否則客戶端會一直等不到回應而卡住
                         send_line(client_socket, "帳號或密碼錯誤!")
-
-                elif msg_type == "message":
-                    print("message received")
 
     except Exception as e:
         print(f"Exception in thread: {e}")
