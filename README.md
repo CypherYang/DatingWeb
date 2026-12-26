@@ -4,43 +4,88 @@
 
 用 Docker 一個指令啟動，用瀏覽器就能進入，手機也可以。
 
-## 快速開始
+## 安裝與啟動
 
-1. 安裝並打開 [Docker Desktop](https://www.docker.com/products/docker-desktop/)，等它顯示 running。
+照順序做完 5 個步驟就能使用。指令都是整行複製貼上，不需要手動修改。
 
-2. 取得程式，建立 `.env` 放資料庫密碼（已被 `.gitignore` 排除）：
+### 1. 安裝需要的軟體
 
-   ```bash
-   git clone https://github.com/CypherYang/DatingWeb.git
-   cd DatingWeb
-   cp .env.example .env
-   ```
+| 軟體 | 說明 |
+|------|------|
+| Docker | macOS、Windows 安裝 [Docker Desktop](https://www.docker.com/products/docker-desktop/)；Linux 安裝 [Docker Engine](https://docs.docker.com/engine/install/) 和 [Compose 外掛](https://docs.docker.com/compose/install/linux/) |
+| Git | [下載頁面](https://git-scm.com/downloads)。macOS 第一次執行 `git` 時會自動詢問是否安裝 |
 
-   打開 `.env`，填入 `MYSQL_ROOT_PASSWORD` 和 `MYSQL_PASSWORD`。第一次啟動後資料庫會記住這組密碼，之後要改需先 `docker compose down -v`（會清掉帳號）。
+不需要安裝 Python 或 MySQL，它們都在 Docker 裡面。電腦要能上網，並留 2 GB 以上的硬碟空間。
 
-3. 啟動：
+**打開 Docker Desktop，等它顯示 running**，再確認下面兩行都沒有錯誤：
 
-   ```bash
-   docker compose up -d --build
-   ```
+```bash
+docker info
+docker compose version
+```
 
-4. 瀏覽器打開 **http://localhost:8082**
+### 2. 下載程式
 
-5. 輸入想要的帳號密碼，按「**註冊**」，進入大廳。
+```bash
+git clone https://github.com/CypherYang/DatingWeb.git
+cd DatingWeb
+```
 
-6. **再開另一個瀏覽器視窗（或用手機）**，註冊另一個帳號，兩邊都按「開始配對」就會配在一起。
+後面的指令都要在 `DatingWeb` 資料夾裡執行。
 
-第一次啟動要下載映像檔並初始化資料庫，大約一到兩分鐘。打不開的話等一下再重新整理。
+### 3. 產生資料庫密碼
+
+這一步會建立 `.env`，並填入兩組隨機密碼。依你的系統選一個執行，沒有顯示任何訊息就是成功。
+
+macOS、Linux、Windows 的 Git Bash：
+
+```bash
+grep -qs '^MYSQL_PASSWORD=.' .env || printf 'MYSQL_ROOT_PASSWORD=%s\nMYSQL_PASSWORD=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" > .env
+```
+
+Windows PowerShell：
+
+```powershell
+if (-not (Select-String -Path .env -Pattern '^MYSQL_PASSWORD=.' -Quiet -ErrorAction SilentlyContinue)) { "MYSQL_ROOT_PASSWORD=$([guid]::NewGuid().ToString('N'))", "MYSQL_PASSWORD=$([guid]::NewGuid().ToString('N'))" | Set-Content -Encoding ascii .env }
+```
+
+重複執行也沒關係，已經有密碼就不會覆蓋。`.env` 不會上傳到 GitHub，每台電腦各自產生一份。
+
+### 4. 啟動
+
+```bash
+docker compose up -d --build
+```
+
+第一次要下載映像檔並初始化資料庫，通常要幾分鐘，依網路和電腦速度而定。指令會等資料庫準備好才結束，看到 `web` 顯示 `Started` 就完成了，再等約 10 秒讓服務開始回應。
+
+確認四個服務都在執行：
+
+```bash
+docker compose ps
+```
+
+`mysql`、`auth`、`server`、`web` 的 STATUS 都要是 `Up`，其中 `mysql` 會多顯示 `(healthy)`。
+
+### 5. 開始使用
+
+1. 瀏覽器打開 **http://localhost:8082**
+2. 輸入想要的帳號密碼，按「**註冊**」，進入大廳。
+3. 開一個**無痕視窗**（或用手機，見「[跨裝置連線](#跨裝置連線)」），註冊**另一個帳號**。
+4. 兩邊都按「開始配對」，就會配在一起。
 
 > 配對需要兩個不同的帳號。同一個帳號開兩個分頁不會被配在一起。
 
-確認四個服務都正常：
+### 之後的使用
 
-```bash
-docker compose ps                      # 四個都要是 running，mysql 會標 healthy
-docker compose logs auth | tail -5     # 要看到 Auth server is listening on port 8080
-docker compose logs server | tail -5   # 要看到 Topics synced 與 Chat server is listening
-```
+| 要做什麼 | 在 `DatingWeb` 資料夾執行 |
+|------|------|
+| 停止（帳號會保留） | `docker compose down` |
+| 再次啟動 | `docker compose up -d` |
+| 更新到最新版 | `git pull`，再執行 `docker compose up -d --build` |
+| 全部重來（帳號會清空） | `docker compose down -v`，再從第 3 步開始 |
+
+啟動失敗時，先看「[常見問題](#常見問題)」。
 
 ## 聊天流程
 
@@ -104,8 +149,9 @@ docker compose logs server | tail -5   # 要看到 Topics synced 與 Chat server
 查這台電腦的 IP：
 
 ```bash
-ipconfig getifaddr en0        # macOS
+ipconfig getifaddr en0        # macOS（沒有顯示的話，把 en0 換成 en1）
 ipconfig                      # Windows，看「IPv4 位址」
+hostname -I                   # Linux，看第一個位址
 ```
 
 會得到類似 `192.168.1.10` 的數字，其他裝置就打開 http://192.168.1.10:8082 。
@@ -132,17 +178,19 @@ docker rmi -f $(docker images -aq)           # 刪除所有映像檔
 
 | 狀況 | 處理方式 |
 |------|------|
-| `Conflict. The container name "/mysql" is already in use` | 容器名稱是寫死的（`mysql`、`auth`、`server`、`web`），你有另一份這個專案的副本還在跑。到那個資料夾執行 `docker compose down`，或 `docker rm -f mysql auth server web` |
-| auth / server 一直重啟，log 出現 `Can't connect to MySQL server` | `.env` 的密碼和資料庫第一次建立時用的不同，見「快速開始」第 2 步 |
+| `required variable MYSQL_PASSWORD is missing a value: 請先建立 .env` | `.env` 不存在，或裡面的密碼是空的。執行「安裝與啟動」第 3 步 |
+| `destination path 'DatingWeb' already exists` | 這台電腦已經下載過。不用重新 clone，執行 `cd DatingWeb` 再 `git pull` |
+| `dependency failed to start: container ... is unhealthy`，或 log 出現 `Access denied for user 'chatuser'` | `.env` 的密碼和資料庫第一次建立時不同，常見於刪掉資料夾又重新下載。執行 `docker compose down -v`（帳號會清空），再重新啟動 |
+| `Conflict. The container name "/mysql" is already in use` | 舊版的容器還在。先 `git pull` 更新到最新版；還是出現的話，到舊的資料夾執行 `docker compose down` |
 | 資料庫出現 `Unknown column 'password_hash'` | 資料庫是舊版 schema 留下來的。執行 `docker compose down -v` 清掉再重建（帳號要重新註冊） |
-| 網頁顯示「無法連上這個網站」 | 執行 `docker compose ps` 確認 `web` 有在跑；沒有的話執行 `docker compose up -d --build`。網址是 `http://`，埠是 8082 |
+| 網頁顯示「無法連上這個網站」 | 執行 `docker compose ps` 確認 `web` 有在跑；沒有的話執行 `docker compose up -d --build`。網址是 `http://`，不是 `https://`，埠是 8082 |
 | 其他裝置打不開網頁 | 不能用 `localhost`，要用 `http://<IP>:8082`；確認在同一個網路、防火牆沒擋 8082。學校 Wi-Fi 常會擋裝置互連，改用手機熱點 |
 | 一直停在「正在尋找聊天對象」 | 需要另一個**不同帳號**的人也按「開始配對」。自己測試的話，用另一個瀏覽器視窗註冊第二個帳號 |
 | 網頁顯示「與伺服器的連線中斷了」 | 伺服器重新啟動或關掉了，重新整理頁面再登入一次 |
 | `docker compose` 找不到指令或連不到 Docker | Docker Desktop 沒有打開，打開後等它顯示 running |
 | 登入時顯示「帳號或密碼錯誤」 | 帳號還沒註冊，或密碼打錯。第一次使用要按「註冊」 |
 | 改了程式但沒有效果 | 要加 `--build` 重新建置：`docker compose up -d --build` |
-| 其中一個埠被占用 | `lsof -i :8082` 查是誰占的，關掉它或改 `docker-compose.yml` 裡對外的埠 |
+| `port is already allocated` 或 `address already in use` | 這台電腦的 8082 埠被占用。在 `.env` 最後加一行 `HOST_PORT=8090`，再執行 `docker compose up -d`，網址改成 http://localhost:8090 |
 
 ## 專案結構
 
