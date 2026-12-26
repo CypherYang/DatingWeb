@@ -10,6 +10,8 @@
 #   client → server：{"type": "find" | "message" | "decision" | "topic_vote" | "leave", ...}
 #   server → client：{"event": "waiting" | "matched" | "message" | "time_up" | ...}
 
+
+
 import json
 import os
 import queue
@@ -49,7 +51,7 @@ FALLBACK_TOPIC = (0, "自由聊", "今天想聊什麼就聊什麼，從最近發
 lock = threading.RLock()
 players = {}  # socket -> Player
 waiting = []  # 正在等配對的 Player，先來的在前面
-rooms = {}  # room id -> Room
+rooms = {}  # room id -> Room 管理正在使用的聊天室
 met = {}  # username -> 遇過的 username 集合，配對時優先找沒聊過的人
 next_room_id = 1
 TOPICS = []  # [(id, 分類, 題目)]，啟動時從資料庫讀進來
@@ -61,7 +63,7 @@ class Player:
         self.username = username
         self.room = None#代表未入房
 
-
+#包廂
 class Room:
     def __init__(self, room_id, a, b):
         self.id = room_id
@@ -131,14 +133,14 @@ def sync_topics(conn):
 
 outboxes = {}  # socket -> 待送訊息的 Queue
 
-
+#終止指定socket 雙向通訊
 def shutdown(sock):
     try:
         sock.shutdown(socket.SHUT_RDWR)
     except OSError:
         pass
 
-
+#從queue中取出訊息 透過socket傳給使用者
 def writer(sock, outbox):
     """每條連線一條傳送執行緒，慢的連線只會卡住自己。"""
     while True:
@@ -153,6 +155,7 @@ def writer(sock, outbox):
 
 
 #包裝事件：python -> json
+#1.找到玩家的queue 事件包裝成json 資料變bytes 放入queue 
 def send_event(player, event, **fields):
     """只把訊息放進佇列，不會阻塞，所以持有 lock 時呼叫也安全。"""
     outbox = outboxes.get(player.sock)
@@ -172,7 +175,7 @@ def topic_payload(topic):
 def other_player(room, player):
     return room.players[1] if room.players[0] is player else room.players[0]
 
-#避開舊題目
+#抽題並且避開舊題
 def pick_topic(room):
     pool = [t for t in TOPICS if t[0] not in room.used_topic_ids]
     if not pool:  # 這個房間已經把題庫聊完一輪了，重新開始
@@ -182,7 +185,7 @@ def pick_topic(room):
     room.used_topic_ids.add(topic[0])
     return topic
 
-#開始回合
+#開始新一輪聊天
 def begin_round(room, topic, kept=False, reason=None):
     room.round += 1
     room.topic = topic
@@ -197,7 +200,7 @@ def begin_round(room, topic, kept=False, reason=None):
         else:
             send_event(p, "new_round", **info, kept=kept, reason=reason)
 
-#建立房間
+#建立房間 房間編號 玩家入房 紀錄雙方是否曾經入房 抽題聊天
 def start_room(a, b):
     global next_room_id
     room = Room(next_room_id, a, b)
@@ -210,7 +213,7 @@ def start_room(a, b):
     print(f"{YELLOW}[room {room.id}] {a.username} + {b.username}{RESET}")
     begin_round(room, pick_topic(room))
 
-#結束房間
+#關閉房間
 def close_room(room):
     for p in room.players:
         p.room = None
@@ -253,7 +256,7 @@ def resolve_votes(room):
 
 # ---------- 使用者動作 ----------
 
-
+#尋找配對對象，若沒有合適的人則加入等待佇列
 def enqueue(player):
     with lock:#避免race condition
         if player.room is not None:
@@ -277,7 +280,7 @@ def enqueue(player):
         waiting.remove(partner)
         start_room(partner, player)
 
-
+#玩家主動取消配對或離開聊天室
 def leave(player):
     """使用者按離開：取消等待，或結束目前的房間。"""
     with lock:
@@ -288,7 +291,7 @@ def leave(player):
             end_room(player, "left")
             send_event(player, "left", reason="self")
 
-
+#處理使用者斷線
 def disconnect(player):
     with lock:
         if player in waiting:
@@ -296,7 +299,7 @@ def disconnect(player):
         if player.room is not None:
             end_room(player, "disconnected")
 
-
+#傳送訊息
 def forward_message(player, text):
     text = text.replace("\r", " ").replace("\n", " ").strip()
     if not text:
@@ -309,7 +312,7 @@ def forward_message(player, text):
         send_event(other_player(room, player), "message", **{"from": player.username, "text": text[:MAX_MESSAGE_CHARS]})
     print(f"{YELLOW}[room {room.id}] {player.username}: {len(text)} chars{RESET}")
 
-
+#處理玩家選擇是否繼續聊天
 def handle_decision(player, choice):
     with lock:
         room = player.room
@@ -329,7 +332,7 @@ def handle_decision(player, choice):
                 # 不告訴先選的人對方選了什麼，等兩邊都選完才揭曉，避免互相影響
                 send_event(player, "decision_wait", decide_seconds=max(1, int(room.deadline - time.time())))
 
-
+#接收玩家是否更換題目的投票
 def handle_topic_vote(player, choice):
     with lock:
         room = player.room
@@ -344,13 +347,13 @@ def handle_topic_vote(player, choice):
             send_event(player, "topic_wait", decide_seconds=max(1, int(room.deadline - time.time())))
 
 
-# ---------- 計時 ----------
 
 
+#檢查房間是否到期
 def ticker():
     """每半秒檢查一次，哪個房間的時間到了"""
     while True:
-        time.sleep(0.5)
+        time.sleep(0.5)#降低不必要的cpu消耗
         try:
             now = time.time()
             with lock:
@@ -367,9 +370,9 @@ def ticker():
             traceback.print_exc()
 
 
-# ---------- 連線處理 ----------
 
 
+#接收並處理每一條使用者連線
 def handle_client(client_socket, addr):
     print(f"New connection from {addr}")
     buffer = ""
@@ -435,7 +438,7 @@ def handle_client(client_socket, addr):
         client_socket.close()
         print(f"Connection closed: {addr}")
 
-
+#1.建立socket 監聽port 啟動計時thread 接受使用者連線
 def serve():
     server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
