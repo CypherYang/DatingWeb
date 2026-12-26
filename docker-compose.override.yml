@@ -3,7 +3,7 @@
 
 # 每一輪聊幾秒：180 = 3 分鐘（原本是 600 = 10 分鐘）。
 # 只要改這裡，伺服器的倒數和大廳的說明文字會一起變，改完執行 docker compose up -d
-x-chat-seconds: &chat-seconds "180"
+x-chat-seconds: &chat-seconds "600"
 
 services:
   server:
