@@ -9,6 +9,7 @@ env/
 # 環境變數（auth/.env、server/.env 的資料庫連線設定）
 .env
 
+
 # Editor / OS
 .vscode/
 .idea/
