@@ -1,3 +1,10 @@
+# auth 和 server 共用的資料庫連線設定
+x-db-env: &db-env
+  DATABASE_HOST: mysql
+  DATABASE_USER: chatuser
+  DATABASE_PASSWORD: ${MYSQL_PASSWORD:?請先建立 .env}
+  DATABASE_NAME: chatdb
+
 services:
   mysql:
     image: mysql:8.0
@@ -25,11 +32,7 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
-    environment:
-      DATABASE_HOST: mysql
-      DATABASE_USER: chatuser
-      DATABASE_PASSWORD: ${MYSQL_PASSWORD:?請先建立 .env}
-      DATABASE_NAME: chatdb
+    environment: *db-env
     networks:
       - chatnet
 
@@ -41,10 +44,7 @@ services:
       mysql:
         condition: service_healthy
     environment:
-      DATABASE_HOST: mysql
-      DATABASE_USER: chatuser
-      DATABASE_PASSWORD: ${MYSQL_PASSWORD:?請先建立 .env}
-      DATABASE_NAME: chatdb
+      <<: *db-env
       CHAT_SECONDS: "600"     # 每一輪聊幾秒（600 = 10 分鐘；測試時可改成 30）
       DECIDE_SECONDS: "60"    # 時間到後，選「繼續/離開」的秒數
     networks:
