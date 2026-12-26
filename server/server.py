@@ -1,5 +1,3 @@
-# 配對聊天伺服器
-#
 # 流程：
 #   1. 使用者送 find，進入等待佇列；有兩個人在等就配成一對，放進同一個房間
 #   2. 房間開始時，系統隨機給一個題目，兩個人聊 CHAT_SECONDS 秒（預設 10 分鐘）
@@ -40,10 +38,10 @@ RED = "\033[31m"
 RESET = "\033[0m"
 YELLOW = "\033[33m"
 
-# 房間狀態
-CHATTING = "chatting"  # 聊天中
-DECIDING = "deciding"  # 時間到，等兩個人選繼續或離開
-TOPIC_CHOICE = "topic_choice"  # 兩個人都繼續，等投票決定題目
+# machine state
+CHATTING = "chatting"
+DECIDING = "deciding"
+TOPIC_CHOICE = "topic_choice"
 
 FALLBACK_TOPIC = (0, "自由聊", "今天想聊什麼就聊什麼，從最近發生的一件事開始吧。")
 
@@ -56,12 +54,12 @@ met = {}  # username -> 遇過的 username 集合，配對時優先找沒聊過�
 next_room_id = 1
 TOPICS = []  # [(id, 分類, 題目)]，啟動時從資料庫讀進來
 
-
+#每個玩家有連線名稱與所在房間
 class Player:
     def __init__(self, sock, username):
         self.sock = sock
         self.username = username
-        self.room = None
+        self.room = None#代表未入房
 
 
 class Room:
@@ -73,13 +71,11 @@ class Room:
         self.round = 0
         self.state = CHATTING
         self.deadline = 0.0
-        self.decisions = {}  # Player -> "continue" | "leave"
+        self.decisions = set()  # 已經選「繼續」的 Player（選離開會直接關房間）
         self.votes = {}  # Player -> "new" | "keep"
 
 
-# ---------- 資料庫：只負責題庫 ----------
-
-
+#資料庫連線 處理題庫
 def get_db_connection():
     return pymysql.connect(
         host=os.getenv("DATABASE_HOST"),
@@ -92,7 +88,7 @@ def get_db_connection():
         write_timeout=5,
     )
 
-
+#同步題目
 def sync_topics(conn):
     """讓資料庫的 chat_topics 和 topics.py 一致，再把題目讀進記憶體。"""
     with conn.cursor() as cur:
@@ -133,21 +129,7 @@ def sync_topics(conn):
     return loaded
 
 
-# ---------- 傳送 ----------
-
-
 outboxes = {}  # socket -> 待送訊息的 Queue
-
-
-def send_line(sock, text):
-    """只把訊息放進佇列，不會阻塞，所以持有 lock 時呼叫也安全。"""
-    outbox = outboxes.get(sock)
-    if outbox is None:
-        return
-    try:
-        outbox.put_nowait((text + "\n").encode("utf-8"))
-    except queue.Full:  # 對方一直不收，直接斷線
-        shutdown(sock)
 
 
 def shutdown(sock):
@@ -170,21 +152,27 @@ def writer(sock, outbox):
             break
 
 
+#包裝事件：python -> json
 def send_event(player, event, **fields):
-    send_line(player.sock, json.dumps({"event": event, **fields}, ensure_ascii=False))
+    """只把訊息放進佇列，不會阻塞，所以持有 lock 時呼叫也安全。"""
+    outbox = outboxes.get(player.sock)
+    if outbox is None:
+        return
+    line = json.dumps({"event": event, **fields}, ensure_ascii=False) + "\n"
+    try:
+        outbox.put_nowait(line.encode("utf-8"))
+    except queue.Full:  # 對方一直不收，直接斷線
+        shutdown(player.sock)
 
-
+#題目欄位
 def topic_payload(topic):
     return {"category": topic[1], "content": topic[2]}
 
-
+#找出聊天對象
 def other_player(room, player):
     return room.players[1] if room.players[0] is player else room.players[0]
 
-
-# ---------- 房間流程（呼叫前都要已經持有 lock） ----------
-
-
+#避開舊題目
 def pick_topic(room):
     pool = [t for t in TOPICS if t[0] not in room.used_topic_ids]
     if not pool:  # 這個房間已經把題庫聊完一輪了，重新開始
@@ -194,7 +182,7 @@ def pick_topic(room):
     room.used_topic_ids.add(topic[0])
     return topic
 
-
+#開始回合
 def begin_round(room, topic, kept=False, reason=None):
     room.round += 1
     room.topic = topic
@@ -202,79 +190,63 @@ def begin_round(room, topic, kept=False, reason=None):
     room.deadline = time.time() + CHAT_SECONDS
     room.decisions.clear()
     room.votes.clear()
+    info = {"topic": topic_payload(topic), "round": room.round, "remaining": CHAT_SECONDS}
     for p in room.players:
-        if room.round == 1:
-            send_event(
-                p,
-                "matched",
-                partner=other_player(room, p).username,
-                topic=topic_payload(topic),
-                round=1,
-                remaining=CHAT_SECONDS,
-            )
+        if room.round == 1:#剛進入房間
+            send_event(p, "matched", partner=other_player(room, p).username, **info)
         else:
-            send_event(
-                p,
-                "new_round",
-                topic=topic_payload(topic),
-                round=room.round,
-                remaining=CHAT_SECONDS,
-                kept=kept,
-                reason=reason,
-            )
+            send_event(p, "new_round", **info, kept=kept, reason=reason)
 
-
+#建立房間
 def start_room(a, b):
     global next_room_id
     room = Room(next_room_id, a, b)
     next_room_id += 1
     rooms[room.id] = room
     a.room = b.room = room
+    #記錄曾經配對過的人 先確保不要每次都配對到同一個人
     met.setdefault(a.username, set()).add(b.username)
     met.setdefault(b.username, set()).add(a.username)
     print(f"{YELLOW}[room {room.id}] {a.username} + {b.username}{RESET}")
     begin_round(room, pick_topic(room))
 
-
+#結束房間
 def close_room(room):
     for p in room.players:
         p.room = None
     rooms.pop(room.id, None)
     print(f"{YELLOW}[room {room.id}] closed after {room.round} round(s){RESET}")
 
+#有人離開：關閉房間並通知對方
+def end_room(player, reason):
+    room = player.room
+    partner = other_player(room, player)
+    close_room(room)
+    send_event(partner, "partner_left", reason=reason)
 
+#時間到10分鐘
 def enter_deciding(room):
     room.state = DECIDING
     room.deadline = time.time() + DECIDE_SECONDS
     for p in room.players:
         send_event(p, "time_up", decide_seconds=DECIDE_SECONDS)
 
-
 def expire_decisions(room):
     """選擇時間到：沒回應的人視為離開。"""
-    a, b = room.players
-    decisions = dict(room.decisions)
     close_room(room)
-    for p, partner in ((a, b), (b, a)):
-        if decisions.get(p) == "continue":
-            send_event(p, "partner_left", reason="timeout")
-        else:
-            send_event(p, "left", reason="timeout")
+    for p in room.players:
+        send_event(p, "partner_left" if p in room.decisions else "left", reason="timeout")
 
 
 def resolve_votes(room):
     votes = list(room.votes.values())
-    if len(votes) == 2 and votes[0] != votes[1]:
-        choice, reason = random.choice(["new", "keep"]), "random"  # 意見不同，交給系統決定
-    elif len(votes) == 2:
-        choice, reason = votes[0], "agree"
-    elif len(votes) == 1:  # 另一個人沒回應，照有回應的人
-        choice, reason = votes[0], "single"
-    else:
+    if len(set(votes)) == 1:  # 兩個人一致；或只有一個人回應，就照他的
+        choice, reason = votes[0], "agree" if len(votes) == 2 else "single"
+    else:  # 意見不同或都沒回應，交給系統決定
         choice, reason = random.choice(["new", "keep"]), "random"
 
     if choice == "new":
-        begin_round(room, pick_topic(room), kept=False, reason=reason)
+        begin_round(room, pick_topic(room), reason=reason)
     else:
         begin_round(room, room.topic, kept=True, reason=reason)
 
@@ -283,7 +255,7 @@ def resolve_votes(room):
 
 
 def enqueue(player):
-    with lock:
+    with lock:#避免race condition
         if player.room is not None:
             send_event(player, "error", message="你已經在房間裡了")
             return
@@ -313,10 +285,7 @@ def leave(player):
             waiting.remove(player)
             send_event(player, "left", reason="cancel")
         elif player.room is not None:
-            room = player.room
-            partner = other_player(room, player)
-            close_room(room)
-            send_event(partner, "partner_left", reason="left")
+            end_room(player, "left")
             send_event(player, "left", reason="self")
 
 
@@ -325,10 +294,7 @@ def disconnect(player):
         if player in waiting:
             waiting.remove(player)
         if player.room is not None:
-            room = player.room
-            partner = other_player(room, player)
-            close_room(room)
-            send_event(partner, "partner_left", reason="disconnected")
+            end_room(player, "disconnected")
 
 
 def forward_message(player, text):
@@ -350,12 +316,9 @@ def handle_decision(player, choice):
         if room is None or room.state != DECIDING or player in room.decisions:
             return
         if choice == "leave":
-            partner = other_player(room, player)
-            close_room(room)
-            send_event(partner, "partner_left", reason="left")
-            send_event(player, "left", reason="self")
+            leave(player)
         elif choice == "continue":
-            room.decisions[player] = "continue"
+            room.decisions.add(player)
             if len(room.decisions) == 2:
                 # 兩個人都想繼續，換決定要不要換題目
                 room.state = TOPIC_CHOICE
@@ -385,7 +348,7 @@ def handle_topic_vote(player, choice):
 
 
 def ticker():
-    """每半秒檢查一次，哪個房間的時間到了。"""
+    """每半秒檢查一次，哪個房間的時間到了"""
     while True:
         time.sleep(0.5)
         try:
@@ -438,14 +401,10 @@ def handle_client(client_socket, addr):
 
                 if msg_type == "find":
                     if player is None:
-                        username = str(message.get("username", "")).strip()
-                        if not username or len(username) > MAX_USERNAME_CHARS:
-                            send_line(
-                                client_socket,
-                                json.dumps({"event": "error", "message": "使用者名稱不正確"}, ensure_ascii=False),
-                            )
+                        player = Player(client_socket, str(message.get("username", "")).strip())
+                        if not 1 <= len(player.username) <= MAX_USERNAME_CHARS:
+                            send_event(player, "error", message="使用者名稱不正確")
                             continue
-                        player = Player(client_socket, username)
                         players[client_socket] = player
                     enqueue(player)
                 elif player is None:
