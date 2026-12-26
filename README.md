@@ -110,10 +110,6 @@ ipconfig                      # Windows，看「IPv4 位址」
 
 會得到類似 `192.168.1.10` 的數字，其他裝置就打開 http://192.168.1.10:8082 。
 
-## 桌面圖形版與終端機版（舊版，不支援配對）
-
-`client/gui_client.py` 和 `client/client.py` 是改成配對制之前的版本，協定已經不相容，**目前不能使用**。需要的話要另外改寫成新協定（見下方「通訊協定」）。
-
 ## 停止與清除
 
 ```bash
@@ -161,7 +157,6 @@ DatingWeb/
 ├── web/                   網頁版（port 8082）
 │   ├── gateway.py         轉接服務：提供網頁，並把 WebSocket 轉成 TCP
 │   └── static/index.html  網頁介面
-├── client/                舊版 client（不支援配對）
 └── docker-compose.yml     MySQL、auth、server、web 四個服務
 ```
 
